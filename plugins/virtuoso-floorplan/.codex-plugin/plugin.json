@@ -1,0 +1,11 @@
+{
+  "name": "virtuoso-floorplan",
+  "version": "0.1.0",
+  "description": "Explore a Virtuoso hierarchy and collaboratively floorplan analog devices and digital cells.",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Virtuoso Floorplan",
+    "shortDescription": "分层浏览原理图，协作摆放模拟器件与数字单元",
+    "category": "Productivity"
+  }
+}

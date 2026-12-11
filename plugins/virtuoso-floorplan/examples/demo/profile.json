@@ -1,0 +1,37 @@
+{
+  "standard_libraries": [
+    "logic_demo"
+  ],
+  "primitive_libraries": [
+    "devices_demo"
+  ],
+  "devices": {
+    "devices_demo/n_unit": {
+      "kind": "nmos",
+      "pins": {
+        "gate": "G",
+        "drain": "D",
+        "source": "S",
+        "bulk": "B"
+      },
+      "parameters": {
+        "wf": "widthFinger"
+      }
+    },
+    "devices_demo/r_unit": {
+      "kind": "res",
+      "size_um": [
+        2,
+        1
+      ]
+    }
+  },
+  "match_pairs": {
+    "demo/input_pair": [
+      [
+        "QA",
+        "QB"
+      ]
+    ]
+  }
+}

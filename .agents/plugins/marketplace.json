@@ -1,0 +1,20 @@
+{
+  "name": "analog-layout-tools",
+  "interface": {
+    "displayName": "Analog Layout Tools"
+  },
+  "plugins": [
+    {
+      "name": "virtuoso-floorplan",
+      "source": {
+        "source": "local",
+        "path": "./plugins/virtuoso-floorplan"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

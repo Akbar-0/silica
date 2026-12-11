@@ -1,0 +1,51 @@
+CELL	demo	receiver	nil
+PIN	INP	inputOutput
+PIN	INN	inputOutput
+PIN	CLK	inputOutput
+PIN	Y1	inputOutput
+PIN	Y2	inputOutput
+INST	A	demo	input_pair
+NET	P	INP
+NET	N	INN
+NET	OUT	Y1
+INST	B	demo	input_pair
+NET	P	INN
+NET	N	INP
+NET	OUT	Y2
+INST	EN	logic_demo	enable_buf
+NET	A	CLK
+NET	Y	ENABLE
+HARD	((0 0) (3 1.5))	prBoundary
+CELL	demo	input_pair	nil
+PIN	P	inputOutput
+PIN	N	inputOutput
+PIN	OUT	inputOutput
+INST	QA	devices_demo	n_unit
+NET	gate	P
+NET	drain	OUT
+NET	source	TAIL
+NET	bulk	VSS
+PAR	l	"400n"
+PAR	widthFinger	"2u"
+PAR	nf	"2"
+PAR	m	"2"
+INST	QB	devices_demo	n_unit
+NET	gate	N
+NET	drain	REF
+NET	source	TAIL
+NET	bulk	VSS
+PAR	l	"400n"
+PAR	widthFinger	"2u"
+PAR	nf	"2"
+PAR	m	"2"
+INST	EDGE	devices_demo	n_unit
+NET	gate	VSS
+NET	drain	VSS
+NET	source	VSS
+NET	bulk	VSS
+PAR	l	"400n"
+PAR	widthFinger	"2u"
+PAR	m	"2"
+INST	RD	devices_demo	r_unit
+NET	PLUS	VSS
+NET	MINUS	VSS

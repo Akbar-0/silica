@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "virtuoso-floorplan",
+  "version": "0.1.0",
+  "description": "Inspect a Virtuoso schematic hierarchy and collaboratively floorplan analog devices and digital cells in a local browser.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Virtuoso Floorplan",
+        "shortDescription": "分层浏览原理图，协作摆放模拟器件与数字单元",
+        "category": "Productivity"
+      }
+    }
+  }
+}
