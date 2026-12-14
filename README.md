@@ -75,3 +75,7 @@ python scripts/bridge.py --work workspaces/demo serve --open
 python -B -m unittest discover -s tests -v
 node tests/browser.cjs
 ```
+
+## 致谢（Acknowledgements）
+
+- **[virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)**（`Arcadia-1/virtuoso-bridge-lite`）：本插件在线连接 Cadence Virtuoso CIW、进行只读原理图采集、已有 OA 版图反向导入及受控版图回写所依赖的默认桥接方案。感谢原作者开源提供稳定简洁的 Virtuoso 桥接协议与客户端实现！若使用本插件的在线模式，请先按上游仓库说明安装并配置 `virtuoso-bridge-lite`（也可按 [GUIDE.md](plugins/virtuoso-floorplan/GUIDE.md) 接入自有集群适配器，或使用离线 CIW 脚本模式）。
