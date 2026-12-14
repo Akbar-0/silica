@@ -10,6 +10,8 @@
 
 ![Virtuoso Floorplan v1.0.0：原理图联动、Guard Ring 与多层走线叠加、图层过滤及四项协作开关](docs/demo.png)
 
+> **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从 Virtuoso Bridge 连接、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
+
 ## v1.0.0 重大改版亮点
 
 - **多层布线与 Guard Ring 可视化叠加**：新增「显示/隐藏连线」开关与交互式图例，点击图例按钮即可按层独立显隐 `GuardRing / M1..Mn / Via / Port`；点击画布中任意金属线、护环或端口即可与原理图双向高亮整条网络（支持总线表达式展开）。
@@ -57,7 +59,9 @@ python scripts/bridge.py --work workspaces/demo serve --open
 
 ## 连接自己的设计
 
-详见 [连接、工艺与全流程手册](plugins/virtuoso-floorplan/GUIDE.md) 与 [Agent 协作技能](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md)。
+- **新手/日常使用（对话框怎么下指令、怎么连 Virtuoso Bridge、四个按钮怎么配合）**：看 [完整用户操作手册](docs/USER_MANUAL.md)
+- **CLI 参数、工艺 `profile.json` 与脚本接口参考**：看 [连接、工艺与全流程手册](plugins/virtuoso-floorplan/GUIDE.md)
+- **AI Agent 执行规范**：看 [Agent 协作技能](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md)
 
 ## 开发与测试
 

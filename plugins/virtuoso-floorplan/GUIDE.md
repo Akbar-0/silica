@@ -1,5 +1,7 @@
 # 连接、工艺与全流程手册（v1.0.0）
 
+> 想看面向工程师的端到端操作步骤与对话框话术模板（含 Virtuoso Bridge 接入、说“开始版图”启动接单、四大网页按钮与独立 Agent 双审闭环），请先阅读 [完整用户操作手册](../../docs/USER_MANUAL.md)。
+
 以下命令在 `plugins/virtuoso-floorplan` 目录执行。Python 3.10+ 运行采集、建模、队列与反向导入；Node.js 18+ 运行无头量化引擎、初排检查与递归跨层次 DRC 预检；PNG 渲染器额外使用可选依赖 `matplotlib`。
 
 ## 1. 从指定的 Virtuoso 只读采集原理图
