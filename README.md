@@ -1,6 +1,6 @@
-# Virtuoso Floorplan `v1.0.0`
+# Virtuoso Floorplan `v1.1.0`
 
-一个面向模拟与混合信号 IC 设计的 **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。从指定 Cadence Virtuoso 实例的 `lib/cell/schematic` 只读生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
+一个面向模拟与混合信号 IC 设计的 **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。选定 Cadence Virtuoso 中的目标 `lib/TOP` 后，**默认先在同库创建受控工作副本（原件严格只读）**，再生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
 
 在顶部统一的**「本轮建议 / 要求」**输入框写下意图后，可一键触发四项协作流程：
 1. **Auto Floorplan** — 布局粗排与共质心/对称/碰撞复核；
@@ -12,10 +12,13 @@
 
 > **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从 Virtuoso Bridge 连接、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
 
-## v1.0.0 重大改版亮点
+## v1.1.0 核心能力与改版亮点
 
+- **开局即建受控工作副本（全程同副本、不切端口）**：`floorplan.py capture --create-replica`（或 `prepare-replica`）在选定 `TOP` 时即告知用户并在同库克隆 `<TOP>_<agent>` 副本（原件严格只读），后续补 dummy、改原理图、布线与生成 OA 都在同一副本与同一网页端口连贯完成。
+- **提前绑定 DRC / LVS / Antenna / PEX Rulefile 与工艺金属规则**：`profile.json` 支持 `signoff` 与 `metal_rules` 配置段，随工作区持久化至 `dist/signoff-config.json`，`audit-routing` 与 `oa-blueprint` 自动继承，避免落片时才临时找规则文件。
+- **实时快照真值 + MOS/电阻原生节距贴合校准**：`oa_workflow.py --snapshot` 直接读取网页最新手摆与 `Auto Floorplan` 坐标（杜绝读到过期磁盘文件），并自动识别 MOS 零间距紧贴行（`abut_pitch_um`）与电阻/Dummy 叠层（按原件真实 `w + segSp` 计算 `oaAlignedCenter`），解决实片电阻 dummy 与 MOS 阵列对不齐的痛点。
 - **多层布线与 Guard Ring 可视化叠加**：新增「显示/隐藏连线」开关与交互式图例，点击图例按钮即可按层独立显隐 `GuardRing / M1..Mn / Via / Port`；点击画布中任意金属线、护环或端口即可与原理图双向高亮整条网络（支持总线表达式展开）。
-- **四项协作开关复用同一建议框**：`Auto Floorplan`、`Auto Routing`、`反向导入版图`（附「含护环与金属连线」选项）、`生成 Virtuoso 版图`（附「独立 Agent 复核网页与实版」选项）统一走本地 SQLite 协作队列，支持热刷新布线覆盖层（`/api/routing`）。
+- **四项协作开关复用同一建议框**：`Auto Floorplan`、`Auto Routing`、`反向导入版图`（附「含护环与金属连线」选项）、`生成 Virtuoso 版图`（附「独立 Agent 复核网页与实版」选项）统一走本地 SQLite 协作队列，支持热刷新布线覆盖层（`/api/routing`）及长等待静默监听（`wait --seconds 3600` / `--until-request`）。
 - **多单元无源器件拆分**：除 MOS 单指（`copies × fingers`）外，支持在工艺配置中对电容/电阻阵列开启 `split_units`（`unitArray` / `capUnits`），按单元独立手摆与贴边吸附。
 - **无头工程工具链（Headless Toolchain）**：
   - `scripts/engine.js`：输出外框、纵横比、信号网 HPWL、Top-N 最长网、器件重心（centroids）与零重叠门禁导出；

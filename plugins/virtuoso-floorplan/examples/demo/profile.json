@@ -33,5 +33,16 @@
         "QB"
       ]
     ]
+  },
+  "metal_rules": {
+    "minWidth": { "M1": 0.20, "M2": 0.24, "M3": 0.24, "M4": 0.28 },
+    "minSpacing": { "M1": 0.20, "M2": 0.24, "M3": 0.24, "M4": 0.28 }
+  },
+  "signoff": {
+    "drc_rules": "demo/calibre_drc.rules",
+    "antenna_rules": "demo/calibre_ant.rules",
+    "lvs_rules": "demo/calibre_lvs.rules",
+    "pex_rules": "demo/calibre_xrc.rules",
+    "max_threads": 5
   }
 }

@@ -1,4 +1,4 @@
-# Virtuoso Floorplan `v1.0.0` 完整操作手册
+# Virtuoso Floorplan `v1.1.0` 完整操作手册
 
 本手册面向**实际画版图的工程师 / 课题组成员**，按真实使用顺序讲清每一步应该在**聊天对话框**和**浏览器工作台**里做什么。
 
@@ -7,26 +7,27 @@
 ## 全流程总览（一眼看懂怎么配合）
 
 ```text
-[准备阶段] 启动独立 Virtuoso 实例并配好 Virtuoso Bridge（记下 CIW PID）
+[准备阶段] 启动独立 Virtuoso 实例并配好 Virtuoso Bridge（记下 CIW PID，准备好 DRC/LVS rulefile 路径）
     ↓
-[第 1 步 · 对话框] 告诉 AI 连接配置 / PID / 库名 / TOP → AI 只读采集原理图并打开网页工作台
+[第 1 步 · 对话框] 告诉 AI 连接配置 / PID / 库名 / TOP / DRC & LVS rulefile
+                   → AI 明确告知原件只读，先在同库创建受控工作副本 <TOP>_<agent>，只读采集并打开网页工作台
     ↓
-[第 2 步 · 对话框] 对 AI 说“开始版图” → AI 绑定本地队列并进入监听等待
+[第 2 步 · 对话框] 启动监听（Antigravity 等异步宿主可开局自动后台监听；Codex 中说“开始版图”启动接单）
     ↓
-[第 3 步 · 浏览器] 手摆器件 + 查看原理图 + 在统一输入框写建议，按需触发四大按钮：
-    ├─ Auto Floorplan      → AI 复核对称/重心/碰撞并回填坐标
+[第 3 步 · 浏览器] 手摆器件 + 查看原理图 + 在统一输入框写建议，按需触发四大按钮（全程不切副本不换端口）：
+    ├─ Auto Floorplan      → AI 复核对称/重心/碰撞并回填坐标；需补 dummy 时直接写入当前工作副本原理图
     ├─ Auto Routing        → AI 规划护环与多层金属 + 本地递归 DRC 预检 → 网页热刷新连线
     ├─ 反向导入版图         → AI 经 Virtuoso Bridge 只读读取已有 OA layout → 回填网页显示
-    └─ 生成 Virtuoso 版图   → AI 按原件只读原则写入 <原名>_<agent> 副本并跑 Calibre 签核
+    └─ 生成 Virtuoso 版图   → AI 以浏览器实时快照为坐标真值 + 自动原生节距(segSp/共扩散)校准写入副本 layout，并按预填 rulefile 跑 Calibre 签核
          └─ 若勾选「独立 Agent 复核网页与实版」：生成前审网页(R1) + 生成后审实版与签核报告(R2)
     ↓
 [第 4 步 · 对话框] 说“结束版图” → AI 释放队列监听（网页仍可继续离线浏览和手摆）
 ```
 
 > **核心原则**：
-> 1. **必须先在对话框里让 AI 建立 Virtuoso 连接并初始化工作区**，再打开浏览器工作台；
-> 2. **网页按钮本身不会直接调用大模型或 Virtuoso**——它们把你的文字建议和当前层状态放进本机队列，**必须由你在对话框里说“开始版图”让当前聊天进入监听接单**；
-> 3. **所有原件一律只读**：采集、反向导入均只读打开 OA；生成新 OA 版图时强制复制到受控副本（`<原名>_<agent>`），绝不覆写你自己的原件。
+> 1. **选定 TOP 后开局即建受控副本（原件永远只读）**：避免画到一半加 dummy 或落版图时还要临时换 cell、换网页端口；
+> 2. **提前指定 DRC / LVS / Antenna / PEX rulefile**：一次写进 `profile.json` 随工作区保存，后续布线预检和实片签核自动复用；
+> 3. **实时快照真值 + 原生节距贴合**：生成 OA 版图时直接读取网页实时坐标，并对紧贴 MOS 行与电阻/Dummy 叠层按真实 `segSp` 自动对齐。
 
 ---
 
@@ -67,20 +68,25 @@
 > 请使用 `virtuoso-floorplan` 插件：
 > - Virtuoso Bridge 连接配置：`lab`（或：使用我的本地适配器 `my_cluster_adapter:connect`）
 > - 目标专用 CIW PID：`12345`
-> - 目标原理图：`my_work_lib / my_top_cell / schematic`
+> - 目标原理图：`my_work_lib / my_top_cell / schematic`（请保留原件只读，在同库建受控副本 `my_top_cell_fp` 开展后续修改）
+> - 签核规则文件（可选，强烈建议提前给齐）：
+>   - DRC rulefile：`/pdk/calibre/drc.rules`
+>   - Antenna rulefile：`/pdk/calibre/ant.rules`
+>   - LVS rulefile：`/pdk/calibre/lvs.rules`
+>   - PEX rulefile：`/pdk/calibre/xrc.rules`
 > - 服务器导出目录：`/project/me/fp_exports`（本地挂载路径 `Z:\me\fp_exports`，或通过 SSH 主机 `eda-login` 拉取）
 > - 工作区保存路径：`./workspaces/my_top`
 >
-> 请先核对 PID，只读采集原理图并帮我生成/核对 PDK 工艺配置 `profile.json`，完成初排核查后启动网页工作台。
+> 请先核对 PID，创建受控工作副本并采集原理图，把签核规则写入 `profile.json` 后启动网页工作台。
 
 ### 模板 B：已有工作区，换天/换对话续接
 > 请续接已有工作区 `./workspaces/my_top`，核对一下当前顶层版本，如果本机服务没开就帮我启动并给出网页地址。
 
 ### 这一步 AI 会帮你完成什么？
 1. 通过 Virtuoso Bridge 握手并核验 `ipcGetPid() == 12345`；
-2. 以严格只读模式（`"r"`）递归遍历 `my_work_lib/my_top_cell/schematic` 及其子模块，同时读取标准单元 `prBoundary` 与已有定制模块 `bBox`；
-3. 若发现未标定的工艺原语（`uncalibrated`），会在聊天中列出来，跟你确认 PDK 器件库名、端子别名（如 `gate→G`）、单指尺寸或无源多单元拆分配置（`split_units: true`）；
-4. 启动本机 HTTP 服务（如 `http://127.0.0.1:8752/`）并在浏览器中打开。
+2. 明确告知你原件只读不动，在同库克隆受控工作副本 `<TOP>_<agent>`（`0 .cdslck`），再以只读模式遍历该副本原理图与子模块；
+3. 把你提供的 DRC/LVS/Antenna/PEX rulefile 与工艺金属/器件节距参数写入 `profile.json` 并持久化到工作区 `dist/signoff-config.json`；
+4. 启动本机 HTTP 服务并在浏览器中打开工作台。
 
 ---
 
@@ -182,3 +188,6 @@ AI 会执行 `bridge.py release` 释放队列绑定并停止等待循环。**浏
    - 不会。每个设计建在独立的 `--work` 目录，拥有各自独立的 `.local/floorplan.sqlite3` 队列与自动分配的本机端口（记录在 `.local/port`）。
 5. **网页修改之后，刷新页面草图会丢吗？**
    - 不会。每次拖动、旋转、镜像或应用 AI 返回的坐标，都会按设计版本键保存在浏览器本机 `localStorage`；文本框里还没提交的建议也会按层次路径暂存在 `sessionStorage`。
+6. **LSF 集群下在线采集一直超时或中转作业挂在 `PEND`？**
+   - 原因：很可能是当前账号在 LSF 的每用户槽位配额已满（`busers <你的账号>` 显示 `RUN == MAX`，并非节点没资源或 license 不足），导致单槽中转无法调度。
+   - 解决：既可释放 1 个闲置作业后重试在线 `capture`，也可立刻切换 **0 槽位降级路径**：运行 `floorplan.py export-script` 生成只读 `export.il`，在已打开的 CIW 执行 `load("export.il")` 导出 TSV，再用 `floorplan.py import` 建台（不占任何额外 LSF 槽位）。

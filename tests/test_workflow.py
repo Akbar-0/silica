@@ -198,6 +198,53 @@ class Workflow(unittest.TestCase):
         render_layout.render_module(self.work, "demo/input_pair", png, show_routing=True)
         self.assertTrue(png.exists() and png.stat().st_size > 10_000)
 
+    def test_v1_1_replica_signoff_snapshot_and_abutment(self):
+        # 1. Copy-on-write replica SKILL generation
+        skill = extract.make_replica_skill("demo", "receiver", "receiver_codex")
+        self.assertIn('"r"', skill)
+        self.assertIn("dbCopyCellView", skill)
+        self.assertIn("dbPurge", skill)
+        with self.assertRaises(ValueError):
+            extract.make_replica_skill("demo", "receiver", "receiver")
+
+        # 2. Upfront signoff & metal rules persistence
+        floorplan.publish(self.work, self.demo / "hierarchy.tsv", self.demo / "graphics.tsv", "demo", "receiver", self.profile, routing_seed=self.demo_routing)
+        sc = json.loads((self.work / "dist/signoff-config.json").read_text(encoding="utf-8"))
+        self.assertEqual(sc["signoff"]["drc_rules"], "demo/calibre_drc.rules")
+        self.assertEqual(sc["signoff"]["lvs_rules"], "demo/calibre_lvs.rules")
+
+        # 3. Live browser snapshot truth + MOS & resistor native segSp abutment calibration
+        snap_file = self.root / "live_snap.json"
+        snap_payload = {
+            "id": str(uuid4()),
+            "claim": "test",
+            "snapshot": {
+                "master": "demo/input_pair",
+                "overlapPairs": [],
+                "blocks": [
+                    # 2 abutted MOS fingers moved to live x=10.00 and x=11.36 (not workspace default!)
+                    {"path": "receiver/A/QA@1.1", "owner": "QA", "master": "devices_demo/n_unit", "kind": "nmos", "orientation": 0, "x": 10.00, "y": 5.00, "w": 1.36, "h": 2.80, "nets": {}},
+                    {"path": "receiver/A/QB@1.1", "owner": "QB", "master": "devices_demo/n_unit", "kind": "nmos", "orientation": 0, "x": 11.36, "y": 5.00, "w": 1.36, "h": 2.80, "nets": {}},
+                    # 1 active resistor (estimated 1.60 um) + 1 flanking dummy (estimated 1.60 um) with 0.25 um web gap
+                    {"path": "receiver/A/RD", "owner": "RD", "master": "devices_demo/r_unit", "kind": "res", "orientation": 0, "x": 0.0, "y": 2.00, "w": 10.0, "h": 1.60, "nets": {}},
+                    {"path": "receiver/A/RD_DUM", "owner": "RD_DUM", "master": "devices_demo/r_unit", "kind": "res", "orientation": 0, "x": 0.0, "y": 0.15, "w": 10.0, "h": 1.60, "nets": {}},
+                ],
+            },
+        }
+        snap_file.write_text(json.dumps(snap_payload), encoding="utf-8")
+        bp_file = self.root / "bp_live.json"
+        bp = oa_workflow.export_oa_blueprint(self.work, "demo/input_pair", bp_file, agent_tag="codex", snapshot_path=snap_file)
+        self.assertEqual(bp["coordinateSource"], "live_browser_snapshot")
+        self.assertEqual(bp["missingSignoffRules"], [])
+        self.assertEqual(bp["signoffConfig"]["drc_rules"], "demo/calibre_drc.rules")
+        # MOS row detected as 1 abutted group of 2 fingers at live shifted x
+        self.assertEqual(len(bp["abutment"]["mosGroups"]), 1)
+        self.assertEqual(bp["abutment"]["mosGroups"][0]["count"], 2)
+        # Resistor + dummy stack detected & aligned at exact native w + segSp = 1.00 + 0.25 = 1.25 um center-to-center!
+        self.assertEqual(len(bp["abutment"]["resistorGroups"]), 1)
+        rm = bp["abutment"]["resistorGroups"][0]["members"]
+        self.assertAlmostEqual(abs(rm[1]["oaAlignedCenter"][1] - rm[0]["oaAlignedCenter"][1]), 1.25, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()

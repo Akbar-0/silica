@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "virtuoso-floorplan",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Hierarchical Virtuoso schematic-linked floorplanning, multi-layer routing & guard-ring overlay, existing OA layout reverse-import, DRC pre-checking, and Virtuoso OA generation with optional independent dual-agent review.",
   "extensions": {
     "com.openai": {

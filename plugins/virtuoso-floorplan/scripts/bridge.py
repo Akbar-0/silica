@@ -304,8 +304,10 @@ def main():
     serve = sub.add_parser("serve")
     serve.add_argument("--port", type=int)
     serve.add_argument("--open", action="store_true", help="open the default browser")
+    sub.add_parser("status", help="inspect binding, port, and queued/thinking request counts")
     wait = sub.add_parser("wait", help="claim the next request for this active chat")
-    wait.add_argument("--seconds", type=float, default=45)
+    wait.add_argument("--seconds", type=float, default=45, help="wait timeout in seconds (0..3600)")
+    wait.add_argument("--until-request", action="store_true", help="keep waiting silently until a request arrives")
     reply = sub.add_parser("reply")
     reply.add_argument("id")
     reply.add_argument("claim")
@@ -336,11 +338,22 @@ def main():
         elif args.action == "release":
             store.release(chat_id=args.chat_id)
             result = {"bound": False}
+        elif args.action == "status":
+            row = store.db.execute("SELECT chat, agent FROM workspace WHERE id=1").fetchone()
+            counts = {r[0]: r[1] for r in store.db.execute("SELECT status, COUNT(*) FROM requests GROUP BY status").fetchall()}
+            port_file = args.db.parent / "port"
+            result = {
+                "bound": bool(row),
+                "chat": row["chat"] if row else None,
+                "agentName": row["agent"] if row else None,
+                "port": int(port_file.read_text()) if port_file.exists() else None,
+                "requests": counts,
+            }
         elif args.action == "wait":
-            until = time.monotonic() + min(60, max(0, args.seconds))
+            until = None if args.until_request else time.monotonic() + min(3600, max(0, args.seconds))
             while True:
                 result = store.claim_next(chat_id=args.chat_id)
-                if result is not None or time.monotonic() >= until:
+                if result is not None or (until is not None and time.monotonic() >= until):
                     break
                 time.sleep(0.4)
         else:

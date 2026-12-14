@@ -94,8 +94,11 @@ def leaf(i, rule):
                 par=value(p,"prl",default=1);segments=value(p,"segments",default=1)
                 series=value(p,"srs",default=segments/par)
                 if min(par,series)<1 or int(par)!=par or int(series)!=series:raise ValueError("invalid resistor segments")
-                gap=value(p,"segSp",default=.25/scale)*scale
-                uw,uh=h+1.2,series*w+(series-1)*gap+.6
+                default_sp=rule.get("seg_sp_um",.25)/scale
+                gap=value(p,"segSp",default=default_sp)*scale
+                lm,wm=rule.get("res_margin_um",[1.2,.6])
+                uw,uh=h+lm,series*w+(series-1)*gap+wm
+                i["resGeom"]=dict(w=round(w,4),l=round(h,4),series=int(series),parallel=int(par),segSp=round(gap,4),margins=[lm,wm])
                 if rule.get("split_units") and m*int(par)>1:
                     i["unitArray"]=dict(count=m*int(par),unitSize=[round(uw,4),round(uh,4)],label="分段电阻单元")
                 w,h=tile(uw,uh,m*int(par))

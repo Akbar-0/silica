@@ -77,3 +77,32 @@ def make_query(lib,top,profile,hierarchy,graphics):
     shapes=SCHEMATIC.replace("CELLS","fpMasters").replace("FIGURE",FIGURE.replace("TAG","G")).replace("SYMBOLFIG",FIGURE.replace("TAG","S"))
     shapes=shapes.replace('"OUTPUT"',literal(str(graphics)))
     return "let((fpMasters) fpMasters="+hierarchy_query+"\n"+shapes+"\n)\n"
+
+
+def make_replica_skill(lib,src_cell,dst_cell,views=("schematic","symbol"),overwrite=False):
+    """Generate a copy-on-write SKILL script that clones src_cell views into dst_cell in the same library.
+    Original src_cell views are opened strictly read-only ("r") and closed immediately.
+    """
+    for value in (lib,src_cell,dst_cell):
+        if "/" in value:raise ValueError("Library and cell are separate names")
+    if src_cell==dst_cell:
+        raise ValueError("Replica cell name must differ from original cell name")
+    ow="t" if overwrite else "nil"
+    return (
+        "let((lib src dst copied)\n"
+        f"  lib={literal(lib)} src={literal(src_cell)} dst={literal(dst_cell)} copied=nil\n"
+        f"  unless({ow}\n"
+        f"    when(ddGetObj(lib dst \"schematic\") error(\"Replica cell already exists: %s/%s\" lib dst)))\n"
+        f"  foreach(vw {quoted_list(list(views))}\n"
+        "    let((cvSrc cvDst old)\n"
+        "      old=dbFindOpenCellView(ddGetObj(lib) dst vw)\n"
+        "      when(old dbPurge(old))\n"
+        "      when(ddGetObj(lib src vw)\n"
+        "        cvSrc=dbOpenCellViewByType(lib src vw \"\" \"r\")\n"
+        "        when(cvSrc\n"
+        f"          cvDst=dbCopyCellView(cvSrc lib dst vw nil nil {ow})\n"
+        "          dbClose(cvSrc)\n"
+        "          when(cvDst dbSave(cvDst) dbPurge(cvDst) copied=cons(vw copied))))))\n"
+        "  unless(member(\"schematic\" copied) error(\"Failed to create replica schematic %s/%s\" lib dst))\n"
+        "  list(\"REPLICA_OK\" lib dst reverse(copied)))\n"
+    )

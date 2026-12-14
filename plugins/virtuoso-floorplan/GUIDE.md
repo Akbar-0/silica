@@ -1,15 +1,21 @@
-# 连接、工艺与全流程手册（v1.0.0）
+# 连接、工艺与全流程手册（v1.1.0）
 
-> 想看面向工程师的端到端操作步骤与对话框话术模板（含 Virtuoso Bridge 接入、说“开始版图”启动接单、四大网页按钮与独立 Agent 双审闭环），请先阅读 [完整用户操作手册](../../docs/USER_MANUAL.md)。
+> 想看面向工程师的端到端操作步骤与对话框话术模板（含 Virtuoso Bridge 接入、开局建受控副本、提前指定 DRC/LVS rulefile、四大网页按钮与独立 Agent 双审闭环），请先阅读 [完整用户操作手册](../../docs/USER_MANUAL.md)。
 
 以下命令在 `plugins/virtuoso-floorplan` 目录执行。Python 3.10+ 运行采集、建模、队列与反向导入；Node.js 18+ 运行无头量化引擎、初排检查与递归跨层次 DRC 预检；PNG 渲染器额外使用可选依赖 `matplotlib`。
 
-## 1. 从指定的 Virtuoso 只读采集原理图
+## 1. 创建受控工作副本并从 Virtuoso 采集原理图
 
-已有 [virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite) 连接时，先在目标 CIW 核对 `ipcGetPid()`，再用只读模式导出：
+推荐在选定原件 `lib/top` 时直接使用 `--create-replica`（先在同库安全克隆 `<top>_<agent>`，原件严格只读不动），后续加 dummy、改原理图与落 OA 均在同一副本内完成：
 
 ```sh
-python scripts/floorplan.py capture --connection lab --pid 12345 --lib mylib --top my_top --remote-dir /project/me/exports --mount /mnt/project/me/exports --work workspaces/my_top
+python scripts/floorplan.py capture --connection lab --pid 12345 --lib mylib --top my_top --create-replica --agent-tag codex --profile my-pdk.json --remote-dir /project/me/exports --mount /mnt/project/me/exports --work workspaces/my_top
+```
+
+也可单独用 `prepare-replica` 先创建副本（支持 `--out replica.il` 离线模式）：
+
+```sh
+python scripts/floorplan.py prepare-replica --connection lab --pid 12345 --lib mylib --top my_top --agent-tag codex
 ```
 
 - 没有本地挂载时，用 `--ssh my-eda-host`（可选 `--ssh-config FILE`）代替 `--mount`。
@@ -27,6 +33,8 @@ python scripts/floorplan.py import --lib mylib --top my_top --hierarchy hierarch
 - `standard_libraries`：硬标准单元库，外框取 `layout` 的 `prBoundary` 或 `bBox`。
 - `primitive_libraries` / `devices`：映射工艺原语类型（`nmos`、`pmos`、`res`、`cap`、`idealR`、`idealC`、`probe`、`unknown`）、端子别名（`pins`）及 CDF 参数名（`parameters`、`variables`、`length_scale_um`、`unit_size_um`、`size_um`）。
 - **多单元无源阵列拆分**：在无源器件规则上设置 `"split_units": true`，当 `m > 1`（或并联电阻段数 `> 1`）时自动生成 `unitArray`，在网页中按单元独立排布并支持贴边吸附。
+- **实测节距与电阻边沿校准**：在器件规则中可选配 `"abut_pitch_um"`（同型 MOS 共扩散贴合节距）、`"res_margin_um": [长度外延, 宽度外延]` 与 `"seg_sp_um"`（原生电阻段距），供 `build_model.py` 与 `oa_workflow.py` 精确贴合。
+- **提前绑定签核规则与金属规则**：在 `profile.json` 中配置 `"signoff"`（`drc_rules`、`antenna_rules`、`lvs_rules`、`pex_rules`、`gds_map`、`max_threads`）及 `"metal_rules"`，导入时自动写入工作区 `dist/signoff-config.json`，`audit-routing` 与 `oa-blueprint` 自动读取。
 - `match_pairs`：已确认的差分/匹配实例对，用于自动生成 ABBA / BAAB 共质心初排与重心审计。
 
 ## 3. 无头布局引擎、PNG 渲染与递归布线预检
@@ -82,12 +90,12 @@ python scripts/bridge.py --work workspaces/my_top --chat-id my-session wait --se
 | **反向导入版图** | `reverse_import` | `{includeRouting}` | `reloadRouting: true`（或内联 `routing`）, `moves`（可选）, `reason` |
 | **生成 Virtuoso 版图** | `generate_oa` | `{independentReview}` | `oaResult`, `reason` |
 
-## 6. Virtuoso OA 生成、Calibre 签核与独立双审闭环
+## 6. Virtuoso OA 生成、原生节距校准、Calibre 签核与独立双审闭环
 
-通过 `oa-blueprint` 命令可将网页规划（Y 向下）转换为 OA 坐标蓝图（Y 向上），并自动强制原件只读保护命名（`<orig>_<agent>`）与 5/6 步 Calibre 签核清单：
+通过 `oa-blueprint` 命令可将**浏览器实时快照**（`--snapshot`，优先级高于磁盘静态文件，确保用户在网页里的最新手摆与 `Auto Floorplan` 坐标 100% 不丢失）转换为 OA 坐标蓝图（Y 向上），自动识别紧贴 MOS 行与电阻/Dummy 叠层并计算 `oaAlignedCenter`（按原件原生 `w + segSp` 对齐），同时携带预填的 DRC/LVS/Antenna/PEX rulefile 清单：
 
 ```sh
-python scripts/floorplan.py oa-blueprint --work workspaces/my_top --master mylib/my_block --out oa_blueprint.json --agent-tag ai
+python scripts/floorplan.py oa-blueprint --work workspaces/my_top --master mylib/my_block_codex --snapshot request_snapshot.json --out oa_blueprint.json --agent-tag codex
 ```
 
 当网页中勾选 **「独立 Agent 复核网页与实版」**（`independentReview: true`）时，建议严格执行两轮独立复核：

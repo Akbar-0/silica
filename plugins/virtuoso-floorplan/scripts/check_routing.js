@@ -13,9 +13,19 @@ const DEFAULT_RULES = {
   tolerance: 1e-4
 };
 
-function loadRules(rulesPath) {
-  if (!rulesPath) return DEFAULT_RULES;
-  const user = JSON.parse(fs.readFileSync(rulesPath, "utf8").replace(/^\uFEFF/, ""));
+function loadRules(rulesPath, workDist) {
+  let user = null;
+  if (rulesPath) {
+    user = JSON.parse(fs.readFileSync(rulesPath, "utf8").replace(/^\uFEFF/, ""));
+    if (user.metal_rules) user = user.metal_rules;
+  } else if (workDist) {
+    const sc = path.join(workDist, "signoff-config.json");
+    if (fs.existsSync(sc)) {
+      const parsed = JSON.parse(fs.readFileSync(sc, "utf8").replace(/^\uFEFF/, ""));
+      if (parsed && parsed.metal_rules) user = parsed.metal_rules;
+    }
+  }
+  if (!user) return DEFAULT_RULES;
   return {
     minWidth: { ...DEFAULT_RULES.minWidth, ...(user.minWidth || {}) },
     minSpacing: { ...DEFAULT_RULES.minSpacing, ...(user.minSpacing || {}) },
@@ -120,7 +130,7 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
   delete require.cache[require.resolve(rtFile)];
   require(rtFile);
   const routingPlan = globalThis.ROUTING_PLAN || globalThis.GEMINI_ROUTING_PLAN || { masters: {} };
-  const rules = loadRules(rulesPath);
+  const rules = loadRules(rulesPath, dist);
   const tol = rules.tolerance;
 
   const rootNode = targetMaster
