@@ -1,10 +1,32 @@
-# Virtuoso Floorplan
+# Virtuoso Floorplan `v1.0.0`
 
-一个供模拟与混合信号设计使用的 Codex 插件。从指定 Virtuoso 实例的 `lib/cell/schematic` 只读生成分层浏览器工作台。左侧选择层次，中央手摆器件，右侧点选原理图器件或导线。需要协作时写下本轮要求，点击 **Auto Floorplan**，当前聊天根据实际连线和手摆位置返回修改。
+一个面向模拟与混合信号 IC 设计的 **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。从指定 Cadence Virtuoso 实例的 `lib/cell/schematic` 只读生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
 
-![选中 QB 的原理图符号后，版图同步高亮四个单指](docs/demo.png)
+在顶部统一的**「本轮建议 / 要求」**输入框写下意图后，可一键触发四项协作流程：
+1. **Auto Floorplan** — 布局粗排与共质心/对称/碰撞复核；
+2. **Auto Routing** — Guard Ring 与多层金属/过孔规划，并实时叠加回画布；
+3. **反向导入版图** — 从已有 OA `layout` 只读提取真实金属、过孔、端口与护环回填工作台；
+4. **生成 Virtuoso 版图** — 按原件只读保护原则导出 OA 蓝图、生成受控副本并串联 Calibre 签核；下方支持勾选 **「独立 Agent 复核网页与实版」**，自动启用生成前（Round-1 网页版图）+ 生成后（Round-2 实片与签核报告）的双审闭环。
 
-## 在 Codex 安装
+![Virtuoso Floorplan v1.0.0：原理图联动、Guard Ring 与多层走线叠加、图层过滤及四项协作开关](docs/demo.png)
+
+## v1.0.0 重大改版亮点
+
+- **多层布线与 Guard Ring 可视化叠加**：新增「显示/隐藏连线」开关与交互式图例，点击图例按钮即可按层独立显隐 `GuardRing / M1..Mn / Via / Port`；点击画布中任意金属线、护环或端口即可与原理图双向高亮整条网络（支持总线表达式展开）。
+- **四项协作开关复用同一建议框**：`Auto Floorplan`、`Auto Routing`、`反向导入版图`（附「含护环与金属连线」选项）、`生成 Virtuoso 版图`（附「独立 Agent 复核网页与实版」选项）统一走本地 SQLite 协作队列，支持热刷新布线覆盖层（`/api/routing`）。
+- **多单元无源器件拆分**：除 MOS 单指（`copies × fingers`）外，支持在工艺配置中对电容/电阻阵列开启 `split_units`（`unitArray` / `capUnits`），按单元独立手摆与贴边吸附。
+- **无头工程工具链（Headless Toolchain）**：
+  - `scripts/engine.js`：输出外框、纵横比、信号网 HPWL、Top-N 最长网、器件重心（centroids）与零重叠门禁导出；
+  - `scripts/fp_lib.py`：8 朝向 `pose_for_topleft`、`place_abba_rows` 共质心排布与差分重心失配审计；
+  - `scripts/check_routing.js`：基于可配置工艺规则的**递归跨层次布线 & DRC 预检**（最小线宽、异网短路/间距、过孔间距、跨层子块展平）；
+  - `scripts/render_layout.py`：无头高分辨率 PNG 渲染器（可选 `matplotlib`，支持叠加 Guard Ring/金属走线、标准单元电源轨朝向标、dummy 阴影与关键网飞线）；
+  - `scripts/reverse_import.py`：只读 SKILL 导出已有 OA `layout`，用正交多边形水平扫描线精确拆矩形并写入 `routing-plan.js`；
+  - `scripts/oa_workflow.py`：原件只读保护命名（`<orig>_<agent>`）、Web→OA 坐标蓝图导出、Calibre 5/6 步签核清单与独立双审包。
+- **多 AI 助手兼容**：解除单一宿主限制，`bridge.py` 支持 `FLOORPLAN_CHAT_ID` / `CODEX_THREAD_ID` / `ANTIGRAVITY_CONVERSATION_ID` / `CLAUDE_SESSION_ID` / `--chat-id` 与 `--agent-name`。
+
+## 安装
+
+### 在 Codex 安装
 
 下载仓库或解压源码包，从包含本 README 的目录运行：
 
@@ -13,29 +35,39 @@ codex plugin marketplace add .
 codex plugin add virtuoso-floorplan@analog-layout-tools
 ```
 
-也可以在支持本地插件的 Codex 客户端从 **Analog Layout Tools** 安装 **Virtuoso Floorplan**。安装后开启新的项目聊天，说明希望使用的 Virtuoso 连接、工作库和 TOP。发布到 GitHub 后，第一条命令的目录参数也可以换为实际的 `组织名/仓库名`。[Codex 插件与仓库 marketplace](https://developers.openai.com/plugins/build/plugins)
+### 在 Antigravity / 其他 Agent 使用
+
+直接引用本仓库的 [技能文档](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) 与 `plugins/virtuoso-floorplan/scripts/`；绑定队列时使用 `--chat-id <会话ID> --agent-name Antigravity`（或设置环境变量 `FLOORPLAN_CHAT_ID`、`FLOORPLAN_AGENT_NAME`）。
 
 ## 两分钟体验
 
-无需 Cadence、PDK 或额外 Python 包。进入插件目录，用 Python 3.10+ 运行：
+核心工作台无需 Cadence、PDK 或额外 Python 包（Python 3.10+ 与 Node.js 18+ 即可）：
 
 ```sh
 cd plugins/virtuoso-floorplan
 python scripts/floorplan.py demo --work workspaces/demo
+python scripts/floorplan.py audit-routing --work workspaces/demo
 python scripts/bridge.py --work workspaces/demo serve --open
 ```
 
-依次进入 `receiver → A`，点原理图中的 `QA`，版图上会同时选中它的四个单指。`B` 是同一模块的第二处调用。要试协作，可告诉装好插件的 Codex：“开始版图，使用刚生成的 demo 工作区。”在网页写下“保留差分对交叉排列，把两端 dummy 对称摆放”，再点击 Auto Floorplan。
+1. 依次进入 `receiver → A`，点击布局画布工具栏的 **显示连线**，即可看到 `GR_PSUB_PAIR` 护环、体端直连虚线与 `M1/M2/M3` 差分走线；
+2. 点击右下角图例中的 `M1` / `M2` / `M3` / `Via` / `GuardRing` 可按层独立显隐；
+3. 点击任意金属走线（例如 `P` 或 `OUT`）或原理图符号 `QA`，两边同步高亮对应网络与四个单指；
+4. 在「本轮建议 / 要求」输入意见后，可分别体验 **Auto Floorplan**、**Auto Routing**、**反向导入版图** 与 **生成 Virtuoso 版图（含独立 Agent 复核开关）**。
 
 ## 连接自己的设计
 
-有已配置的 Virtuoso Bridge 时，插件可以核对目标 CIW 的 PID 并直接导出；自有集群可接入 Python 适配器。只有 CIW 的用户也可运行插件生成的只读 SKILL。工艺库、标准单元库、端子别名和匹配组按设计配置。未标定器件会在结果中列出。[连接与工艺配置手册](plugins/virtuoso-floorplan/GUIDE.md)
+详见 [连接、工艺与全流程手册](plugins/virtuoso-floorplan/GUIDE.md) 与 [Agent 协作技能](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md)。
 
-## 开发
+## 开发与测试
 
-- `plugins/virtuoso-floorplan/web/` 包含层次布局、匹配单指、碰撞、吸附、原理图联动和浏览器状态。
-- `plugins/virtuoso-floorplan/scripts/` 包含 OA 采集、快照转换、初排检查和本机请求队列。
-- `plugins/virtuoso-floorplan/skills/` 定义聊天处理本轮要求的方式。
-- `plugins/virtuoso-floorplan/examples/demo/` 是独立构造的差分对、共享模块和硬标单示例。运行态文件放在各自的工作区，发布源码时仅包含通用程序及该示例。
+- `plugins/virtuoso-floorplan/web/`：分层交互画布、多单元拆分、Guard Ring/多层布线叠加、按层过滤、原理图双向联动与协作面板。
+- `plugins/virtuoso-floorplan/scripts/`：OA 只读采集、快照建模、无头量化引擎、程序化布局原语、递归跨层次 DRC 预检、已有版图反向导入、PNG 渲染器、OA/Calibre 蓝图与本地队列桥接。
+- `plugins/virtuoso-floorplan/examples/demo/`：独立构造的混合信号与示例布线演示工程；发布源码不包含任何真实项目、PDK 或凭据。
 
-在仓库根目录运行 `python -B -m unittest discover -s tests -v`。可选浏览器回归使用 Node.js、Playwright 和本机 Chrome，运行 `node tests/browser.cjs`。测试使用独立工作区和端口。
+运行全套单元测试与 Playwright 浏览器端到端回归：
+
+```sh
+python -B -m unittest discover -s tests -v
+node tests/browser.cjs
+```

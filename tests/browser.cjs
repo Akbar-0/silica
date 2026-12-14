@@ -1,62 +1,155 @@
 "use strict";
-const assert=require("node:assert/strict");
-const {spawn,execFileSync}=require("node:child_process");
-const fs=require("node:fs"), os=require("node:os"), path=require("node:path");
-const {once}=require("node:events"), readline=require("node:readline");
-const {chromium}=require("playwright");
-const root=path.resolve(__dirname,"../plugins/virtuoso-floorplan"),python=process.env.PYTHON || "python";
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"floorplan-ui-")), work=path.join(tmp,"demo");
-const env={...process.env,PYTHONUTF8:"1",CODEX_THREAD_ID:"browser-regression"};
-const cmd=(name,...args)=>execFileSync(python,["-B",path.join(root,"scripts",name),...args],{env,encoding:"utf8"});
-const worker=(...args)=>JSON.parse(cmd("bridge.py","--work",work,...args));
-async function main(){
-  let server,browser;
+const assert = require("node:assert/strict");
+const { spawn, execFileSync } = require("node:child_process");
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+const { once } = require("node:events"), readline = require("node:readline");
+const { chromium } = require("playwright");
+const root = path.resolve(__dirname, "../plugins/virtuoso-floorplan"), python = process.env.PYTHON || "python";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "floorplan-ui-")), work = path.join(tmp, "demo");
+const env = { ...process.env, PYTHONUTF8: "1", FLOORPLAN_CHAT_ID: "browser-regression", FLOORPLAN_AGENT_NAME: "AI" };
+const cmd = (name, ...args) => execFileSync(python, ["-B", path.join(root, "scripts", name), ...args], { env, encoding: "utf8" });
+const worker = (...args) => JSON.parse(cmd("bridge.py", "--work", work, ...args));
+
+async function main() {
+  let server, browser;
   try {
-    cmd("floorplan.py","demo","--work",work);worker("bind");
-    server=spawn(python,["-B",path.join(root,"scripts/bridge.py"),"--work",work,"serve","--port","0"],{env,stdio:["ignore","pipe","inherit"]});
-    const lines=readline.createInterface({input:server.stdout});
-    const [line]=await once(lines,"line");const url=line.match(/http:\/\/127\.0\.0\.1:\d+\//)[0];lines.close();
-    browser=await chromium.launch({channel:"chrome",headless:true});
-    const page=await browser.newPage({viewport:{width:1460,height:920}});
-    const errors=[];page.on("pageerror",e=>errors.push(e.message));
-    await page.goto(url+"#instance=receiver/A/QA");
-    assert.equal(await page.locator('#svg [data-selected="true"]').count(),4);
-    await page.locator("#schFit").click();await page.locator("#fit").click();
+    cmd("floorplan.py", "demo", "--work", work);
+    worker("bind");
+    server = spawn(python, ["-B", path.join(root, "scripts/bridge.py"), "--work", work, "serve", "--port", "0"], { env, stdio: ["ignore", "pipe", "inherit"] });
+    const lines = readline.createInterface({ input: server.stdout });
+    const [line] = await once(lines, "line");
+    const url = line.match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
+    lines.close();
+
+    browser = await chromium.launch({ channel: "chrome", headless: true });
+    const page = await browser.newPage({ viewport: { width: 1520, height: 940 } });
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+
+    // 1. Open input_pair with multi-finger selection & schematic sync
+    await page.goto(url + "#instance=receiver/A/QA");
+    assert.equal(await page.locator('#svg [data-selected="true"]').count(), 4);
+    await page.locator("#schFit").click();
+    await page.locator("#fit").click();
     await page.locator('#schSvg [data-symbol="QB"]').click();
-    assert.equal(await page.locator('#svg [data-owner="QB"][data-selected="true"]').count(),4);
-    if(process.env.FLOORPLAN_DEMO_SCREENSHOT)await page.screenshot({path:process.env.FLOORPLAN_DEMO_SCREENSHOT});
-    const point=await page.locator("#schSvg").evaluate(svg=>{
-      const p=new DOMPoint(4.8,-2).matrixTransform(svg.getScreenCTM());
-      return [p.x,p.y];
-    });
-    await page.mouse.click(...point);
-    assert.equal(await page.locator("#inspectName").textContent(),"TAIL");
+    assert.equal(await page.locator('#svg [data-owner="QB"][data-selected="true"]').count(), 4);
+
+    // 2. Toggle routing overlay, verify Guard Ring + M1/M2/M3 + interactive layer filter + wire->schematic highlight
+    await page.locator("#toggleRouting").click();
+    assert.equal(await page.locator("#toggleRouting").getAttribute("aria-pressed"), "true");
+    assert.ok(await page.locator("#svg [data-guard-ring]").count() >= 1);
+    const m3Count = await page.locator('#svg [data-wire-layer="M3"]').count();
+    assert.ok(m3Count >= 4);
+
+    // Capture upgraded v1.0.0 demo screenshot with routing overlay & schematic linkage
+    if (process.env.FLOORPLAN_DEMO_SCREENSHOT) {
+      await page.screenshot({ path: process.env.FLOORPLAN_DEMO_SCREENSHOT });
+    }
+
+    // Toggle M3 off via interactive legend pill, then back on
+    await page.locator('#routingLegend [data-layer-filter="M3"]').click();
+    assert.equal(await page.locator('#svg [data-wire-layer="M3"]').count(), 0);
+    await page.locator('#routingLegend [data-layer-filter="M3"]').click();
+    assert.equal(await page.locator('#svg [data-wire-layer="M3"]').count(), m3Count);
+
+    // Click a metal wire to trace net P bidirectionally
+    await page.locator('#svg [data-wire-layer="M3"][data-route-net="P"]').first().click({ force: true });
+    assert.equal(await page.locator("#inspectName").textContent(), "P");
+
+    // 3. Reused guidance box -> Auto Floorplan
     await page.locator("#guidance").fill("保持两侧重心，将短接电阻移至外围。");
     await page.locator("#auto").click();
-    await page.getByText(/已排队/).waitFor();
-    const job=worker("wait","--seconds","0"),s=job.snapshot;
-    assert.equal(s.userGuidance,"保持两侧重心，将短接电阻移至外围。");
-    assert.equal(s.master,"demo/input_pair");
-    assert.deepEqual(s.dummyDevices.map(d=>d.owner).sort(),["EDGE","RD"]);
-    const rd=s.blocks.find(b=>b.path.endsWith("/RD"));
-    const answer=path.join(tmp,"answer.json");
-    fs.writeFileSync(answer,JSON.stringify({moves:[{path:rd.path,x:45,y:10}],reason:"短接电阻已移至外围"}));
-    assert.equal(worker("reply",job.id,job.claim,"--file",answer).status,"ready");
-    await page.getByText(/GPT 已调整 1 个实例/).waitFor();
-    assert.equal(await page.locator("#guidance").inputValue(),"");
-    await page.goto(url+"?peer#instance=receiver/B/RD");
-    assert.match(await page.locator("#facts").innerText(),/Dummy 电阻/);
-    const pose=await page.evaluate(()=>{
-      const key=Object.keys(localStorage).find(k=>k.startsWith("virtuoso-floorplan:layout:"));
+    await page.locator("#requestStatus").filter({ hasText: /已排队/ }).waitFor();
+    const job1 = worker("wait", "--seconds", "0"), s1 = job1.snapshot;
+    assert.equal(s1.action, "floorplan");
+    assert.equal(s1.userGuidance, "保持两侧重心，将短接电阻移至外围。");
+    assert.equal(s1.master, "demo/input_pair");
+    assert.deepEqual(s1.dummyDevices.map(d => d.owner).sort(), ["EDGE", "RD"]);
+    const rd = s1.blocks.find(b => b.path.endsWith("/RD"));
+    const ans1 = path.join(tmp, "answer1.json");
+    fs.writeFileSync(ans1, JSON.stringify({ moves: [{ path: rd.path, x: 45, y: 10 }], reason: "短接电阻已移至外围" }));
+    assert.equal(worker("reply", job1.id, job1.claim, "--file", ans1).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /AI 已调整 1 个实例/ }).waitFor();
+    assert.equal(await page.locator("#guidance").inputValue(), "");
+
+    // 4. Reused guidance box -> Auto Routing (live inline routing update)
+    await page.locator("#guidance").fill("加固 M3 差分对称走线");
+    await page.locator("#autoRoute").click();
+    await page.locator("#requestStatus").filter({ hasText: /已排队.*Auto Routing/ }).waitFor();
+    const job2 = worker("wait", "--seconds", "0");
+    assert.equal(job2.snapshot.action, "routing");
+    assert.equal(job2.snapshot.userGuidance, "加固 M3 差分对称走线");
+    const ans2 = path.join(tmp, "answer2.json");
+    fs.writeFileSync(ans2, JSON.stringify({
+      moves: [],
+      routing: {
+        guardRings: [],
+        wires: [["M4", "OUT", 1.0, 2.0, 6.0, 2.0, 0.4, "updated_route"]],
+        vias: [],
+        ports: [{ name: "OUT", net: "OUT", x: 6.0, y: 2.0 }],
+        summary: { guardRings: 0, bodyViaGuardRing: 0, wires: 1, vias: 0, shorts: 0 }
+      },
+      reason: "M4 输出干线已更新"
+    }));
+    assert.equal(worker("reply", job2.id, job2.claim, "--file", ans2).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /已更新 input_pair 布线/ }).waitFor();
+    assert.equal(await page.locator('#svg [data-wire-layer="M4"]').count(), 1);
+
+    // 5. Reused guidance box -> Reverse Import
+    await page.locator("#guidance").fill("从旧库只读导入 input_pair 版图");
+    await page.locator("#reverseImport").click();
+    await page.locator("#requestStatus").filter({ hasText: /已排队.*反向导入/ }).waitFor();
+    const job3 = worker("wait", "--seconds", "0");
+    assert.equal(job3.snapshot.action, "reverse_import");
+    assert.equal(job3.snapshot.actionOptions.includeRouting, true);
+    const ans3 = path.join(tmp, "answer3.json");
+    fs.writeFileSync(ans3, JSON.stringify({ reloadRouting: true, reason: "已热刷新磁盘布线" }));
+    assert.equal(worker("reply", job3.id, job3.claim, "--file", ans3).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /已完成反向导入/ }).waitFor();
+
+    // 6. Reused guidance box -> Generate Virtuoso OA Layout (with Independent Review checkbox on/off)
+    await page.locator("#guidance").fill("生成 input_pair_ai 并跑 5 步签核");
+    assert.equal(await page.locator("#independentReview").isChecked(), true);
+    await page.locator("#generateOa").click();
+    await page.locator("#requestStatus").filter({ hasText: /已排队.*独立 Agent 复核/ }).waitFor();
+    const job4 = worker("wait", "--seconds", "0");
+    assert.equal(job4.snapshot.action, "generate_oa");
+    assert.equal(job4.snapshot.actionOptions.independentReview, true);
+    const ans4 = path.join(tmp, "answer4.json");
+    fs.writeFileSync(ans4, JSON.stringify({ oaResult: { verdict: "APPROVE" }, reason: "实片签核与双审均通过" }));
+    assert.equal(worker("reply", job4.id, job4.claim, "--file", ans4).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /已启用独立复核/ }).waitFor();
+
+    // Uncheck independentReview and confirm actionOptions reflects false
+    await page.locator("#independentReview").uncheck();
+    await page.locator("#generateOa").click();
+    await page.locator("#requestStatus").filter({ hasText: /已排队.*生成 Virtuoso 版图/ }).waitFor();
+    const job5 = worker("wait", "--seconds", "0");
+    assert.equal(job5.snapshot.action, "generate_oa");
+    assert.equal(job5.snapshot.actionOptions.independentReview, false);
+    fs.writeFileSync(ans4, JSON.stringify({ oaResult: { verdict: "DONE" }, reason: "直接生成副本完成" }));
+    assert.equal(worker("reply", job5.id, job5.claim, "--file", ans4).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /直接生成副本完成/ }).waitFor();
+
+    // 7. Verify shared master persistence across receiver/B
+    await page.goto(url + "?peer#instance=receiver/B/RD");
+    assert.match(await page.locator("#facts").innerText(), /Dummy 电阻/);
+    const pose = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find(k => k.startsWith("virtuoso-floorplan:layout:"));
       return JSON.parse(localStorage[key])["demo/input_pair"].RD;
     });
-    assert.deepEqual(pose,[45,10,0]);
-    assert.equal(worker("release").bound,false);assert.deepEqual(errors,[]);
-    console.log("Passed live browser selection, dummy roles, per-round request, reply, shared placement and release.");
+    assert.deepEqual(pose, [45, 10, 0]);
+    assert.equal(worker("release").bound, false);
+    assert.deepEqual(errors, []);
+    console.log("Passed v1.0.0 full browser regression: routing overlay, layer filters, net trace, all 4 actions, independentReview toggle, shared placement, and release.");
   } finally {
-    if(browser)await browser.close();
-    if(server && server.exitCode===null){const stopped=once(server,"exit");server.kill();await stopped;}
-    fs.rmSync(tmp,{recursive:true,force:true});
+    if (browser) await browser.close();
+    if (server && server.exitCode === null) {
+      const stopped = once(server, "exit");
+      server.kill();
+      await stopped;
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+main().catch(e => { console.error(e); process.exitCode = 1; });

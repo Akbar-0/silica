@@ -1,52 +1,93 @@
-# 连接、工艺与初排
+# 连接、工艺与全流程手册（v1.0.0）
 
-以下命令在插件目录执行。Python 3.10 及以上可运行导入、服务和队列。Node.js 18 及以上用于首次摆放复核。浏览器使用支持 SVG 与 Pointer Events 的现代浏览器。每位使用者有自己的工作区、浏览器草图和接单队列。
+以下命令在 `plugins/virtuoso-floorplan` 目录执行。Python 3.10+ 运行采集、建模、队列与反向导入；Node.js 18+ 运行无头量化引擎、初排检查与递归跨层次 DRC 预检；PNG 渲染器额外使用可选依赖 `matplotlib`。
 
-## 从指定的 Virtuoso 读取
+## 1. 从指定的 Virtuoso 只读采集原理图
 
-已有 [virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite) 连接时，使用安装了该库的 Python。选择自己的连接 profile，在指定 CIW 用 `ipcGetPid()` 读取 PID。下面的名称、PID、路径均为示例。先在服务器准备一个用户可写的导出目录。
+已有 [virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite) 连接时，先在目标 CIW 核对 `ipcGetPid()`，再用只读模式导出：
 
 ```sh
 python scripts/floorplan.py capture --connection lab --pid 12345 --lib mylib --top my_top --remote-dir /project/me/exports --mount /mnt/project/me/exports --work workspaces/my_top
 ```
 
-`--mount` 是同一服务器目录在本地的挂载路径。没有挂载时，用 `--ssh my-eda-host` 代替；可选 `--ssh-config FILE`。连接节点和文件传输主机需能访问同一导出目录。插件先核对所选桥接的 PID，再从给定 lib/cell 的 schematic 开始读取。每次生成带唯一标识的两份 TSV。传输凭据由本机现有 bridge 和 SSH 配置管理。
-
-有自有集群接入层时，用 `--adapter module:factory` 代替 `--connection`，并将这个本地模块放在该 Python 的搜索路径内。工厂返回上下文管理器，提供 `handshake_virtuoso_pid()` 和 `execute_skill(code, timeout=180)`，后者返回含 `ok`、`errors` 属性的对象。
-
-只有 CIW 时也可以采集：
+- 没有本地挂载时，用 `--ssh my-eda-host`（可选 `--ssh-config FILE`）代替 `--mount`。
+- 自有集群接入层可用 `--adapter module:factory` 替代 `--connection`。
+- 只有 CIW 时，用 `export-script` 生成只读 SKILL，在 CIW 执行 `load(...)` 后将两份 TSV 传给 `import`：
 
 ```sh
 python scripts/floorplan.py export-script --lib mylib --top my_top --remote-dir /project/me/exports --out export.il
-```
-
-将生成的文件放到该 CIW 可读的位置，在指定实例执行 `load("/project/me/export.il")`。将命令列出的 hierarchy 与 schematic TSV 取回本地，然后运行：
-
-```sh
 python scripts/floorplan.py import --lib mylib --top my_top --hierarchy hierarchy.tsv --graphics schematic.tsv --work workspaces/my_top
 ```
 
-如使用工艺配置，将同一个 `--profile my-pdk.json` 传给导出和导入两个阶段。导入会交叉核对 TOP、master 集合、实例绑定和有导线的原理图网络。新快照使用新的工作区路径。
+## 2. 工艺配置（`profile.json`）
 
-## 工艺适配
+参考 [示例配置](examples/demo/profile.json)：
+- `standard_libraries`：硬标准单元库，外框取 `layout` 的 `prBoundary` 或 `bBox`。
+- `primitive_libraries` / `devices`：映射工艺原语类型（`nmos`、`pmos`、`res`、`cap`、`idealR`、`idealC`、`probe`、`unknown`）、端子别名（`pins`）及 CDF 参数名（`parameters`、`variables`、`length_scale_um`、`unit_size_um`、`size_um`）。
+- **多单元无源阵列拆分**：在无源器件规则上设置 `"split_units": true`，当 `m > 1`（或并联电阻段数 `> 1`）时自动生成 `unitArray`，在网页中按单元独立排布并支持贴边吸附。
+- `match_pairs`：已确认的差分/匹配实例对，用于自动生成 ABBA / BAAB 共质心初排与重心审计。
 
-参考 [示例配置](examples/demo/profile.json)。`standard_libraries` 指定硬标单库，外框取 layout 的 prBoundary 或 bBox。只有 layout 的标单也可以作为硬块。原理图存在的普通子模块递归展开。把工艺原语库列入 `primitive_libraries`，或在 `devices` 按 lib/cell 配置具体原语。未识别或参数无法求值的原语用 2 × 2 µm 待标定块标出，导入结束时列出名称。
-
-- `kind` 支持 nmos、pmos、res、cap、idealR、idealC、probe、unknown。`pins` 从 PDK 原端子名映射到 D/G/S/B 或 PLUS/MINUS，原图保留原名。`parameters` 从规范参数名映射到实际 CDF 名，例如 `{"wf":"widthFinger"}`。
-- MOS 优先读单指 `wf`，否则按总宽 `w/nf`。默认几何参数以米计，可用 `length_scale_um` 设置换算到 µm 的比例。可按 master 指定 `unit_size_um: [宽,高]`，或给无源器件及黑盒指定实例 `size_um`。
-- 对形如 `20p*scale` 的参数，可在该器件规则下用 `"variables":{"scale":1}` 明确给出本次取值。表达式的数值和命名乘数分别解析。
-- `match_pairs` 是由用户或电路复核确认的同型、等尺寸实例名对。共源异栅等条件推断的组另外显示为候选。对于不同 Vt、不同指尺寸、奇数单元等情况应核对可行的匹配方式。
-- 当前估算主要面向平面 MOS。变量表达式、FinFET、不同总宽语义或特殊 PCell 的几何需按实际工艺校准。绘图支持常见线、面、弧与标签，嵌套符号的子图形仅保留顶层图形和命中框。详细布线、寄生、DRC/LVS 在原 EDA 流程中完成。
-
-## 首次排布与协作
+## 3. 无头布局引擎、PNG 渲染与递归布线预检
 
 ```sh
-node scripts/seed.js workspaces/my_top inspect
-node scripts/seed.js workspaces/my_top inspect my_top
-node scripts/seed.js workspaces/my_top apply initial-edits.json
-python scripts/bridge.py --work workspaces/my_top serve --open
+# 1) 导出基准状态 & 查看全层次或单模块量化指标（外框、AR、HPWL、重心、重叠）
+node scripts/engine.js workspaces/my_top dump-baseline state.json
+node scripts/engine.js workspaces/my_top report state.json --all
+node scripts/engine.js workspaces/my_top report state.json mylib/my_block
+
+# 2) 全层次 0 重叠门禁导出 physical-plan.js
+node scripts/engine.js workspaces/my_top export state.json workspaces/my_top/dist/physical-plan.js notes.json v1
+
+# 3) 递归跨层次布线 & DRC 预检（支持自定义工艺规则 JSON）
+python scripts/floorplan.py audit-routing --work workspaces/my_top --rules my-metal-rules.json
+
+# 4) 无头输出高分辨率 PNG（可选 --routing 叠加护环与金属走线）
+python scripts/floorplan.py render --work workspaces/my_top --master mylib/my_block --out preview.png --routing
 ```
 
-初排输入是按 master 编组的数组，例如 `[{"master":"demo/receiver","moves":[{"id":"EN","x":24,"y":4}]}]`。从子层到父层列出各组。坐标是该层最终外框左上角。首次打开将采用已复核的起始位置，浏览器中的已有手摆优先。同一 master 在两处被调用时共享内部位置。服务默认绑定环回接口，记住工作区端口。支持撤销、框块拖动、Ctrl 多选、R 旋转以及 Shift+R、Ctrl+R 镜像。
+## 4. 已有版图只读反向导入（Reverse Import）
 
-Auto Floorplan 在点击时提交当前层的请求。网页与接单聊天通过工作区的本地 SQLite 队列交换信息，用户的本轮文字和选区随请求提交给处理它的 Codex 聊天。没有接单聊天时请求排队。监听与停止命令见 [协作技能](skills/virtuoso-floorplan/SKILL.md)。
+对于已有成熟版图的复用模块，可只读导出 OA `layout` 并自动转换成工作台布线叠加层（支持矩形、路径、过孔、标签及正交多边形水平扫描线精确拆矩形）：
+
+```sh
+# 生成只读 SKILL 脚本（dbOpenCellViewByType ... "r"）
+python scripts/floorplan.py export-layout-script --lib mylib --cell my_ip --remote-out /project/me/my_ip.dump --out dump_ip.il
+
+# 将导出的文本转入工作区 dist/routing-plan.js
+python scripts/floorplan.py reverse-import --work workspaces/my_top --dump my_ip.dump --master mylib/my_ip --layer-map layer_map.json
+```
+
+也可直接在网页中点击 **反向导入版图**（勾选「含护环与金属连线」），由当前绑定的 AI 助手自动完成采集、导入并热刷新画布。
+
+## 5. 多 AI 助手协作队列与四项动作开关
+
+启动本地工作台并绑定当前聊天：
+
+```sh
+python scripts/bridge.py --work workspaces/my_top serve --open
+python scripts/bridge.py --work workspaces/my_top --chat-id my-session --agent-name Antigravity bind
+python scripts/bridge.py --work workspaces/my_top --chat-id my-session wait --seconds 45
+```
+
+若环境中已存在 `FLOORPLAN_CHAT_ID`、`CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID` 或 `CLAUDE_SESSION_ID`，可省略 `--chat-id`。
+
+网页顶部的「本轮建议 / 要求」输入框同时服务于四个按钮，提交快照中的 `action` 与 `actionOptions` 如下：
+
+| 按钮 | `action` | `actionOptions` | 典型回复字段 |
+|---|---|---|---|
+| **Auto Floorplan** | `floorplan` | `{}` | `moves`, `orientations`, `reason` |
+| **Auto Routing** | `routing` | `{showRouting}` | `routing`（内联）或 `reloadRouting: true`, `reason` |
+| **反向导入版图** | `reverse_import` | `{includeRouting}` | `reloadRouting: true`（或内联 `routing`）, `moves`（可选）, `reason` |
+| **生成 Virtuoso 版图** | `generate_oa` | `{independentReview}` | `oaResult`, `reason` |
+
+## 6. Virtuoso OA 生成、Calibre 签核与独立双审闭环
+
+通过 `oa-blueprint` 命令可将网页规划（Y 向下）转换为 OA 坐标蓝图（Y 向上），并自动强制原件只读保护命名（`<orig>_<agent>`）与 5/6 步 Calibre 签核清单：
+
+```sh
+python scripts/floorplan.py oa-blueprint --work workspaces/my_top --master mylib/my_block --out oa_blueprint.json --agent-tag ai
+```
+
+当网页中勾选 **「独立 Agent 复核网页与实版」**（`independentReview: true`）时，建议严格执行两轮独立复核：
+- **Round-1（写 OA 前）**：由独立 Agent 复核网页 Floorplan 对称性、重心、Guard Ring、金属宽度/间距及 `check_routing.js` 零违例后再落片；
+- **Round-2（写 OA 后）**：由独立 Agent 核对真实 OA/GDS 与网页蓝图的一致性、Calibre Main DRC / Antenna DRC / LVS / 显式电源 ERC / xRC PEX 报告及 `0 .cdslck`、原件零改动状态。

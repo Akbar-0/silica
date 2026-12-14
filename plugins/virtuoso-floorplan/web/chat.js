@@ -1,8 +1,19 @@
 "use strict";
-globalThis.FloorplanChat = function ({snapshot, applyAnswer, canApply, renderStatus}) {
+globalThis.FloorplanChat = function ({snapshot, applyAnswer, canApply, renderStatus, onAgentInfo}) {
   const storageKey="virtuoso-floorplan:pending:"+FLOORPLAN_DATA.revision;
-  let pending=null, timer=null, status="";
+  let pending=null, timer=null, status="", agentName="AI";
   try {pending=JSON.parse(sessionStorage.getItem(storageKey));} catch { /* session only */ }
+  const ACTION_LABELS={
+    floorplan:"Floorplan 布局",
+    routing:"Auto Routing 布线",
+    reverse_import:"反向导入已有版图",
+    generate_oa:"生成 Virtuoso 版图"
+  };
+  function actionText(action,options) {
+    const base=ACTION_LABELS[action] || "协作请求";
+    if(action==="generate_oa" && options?.independentReview)return base+"（含独立 Agent 复核）";
+    return base;
+  }
   function persist() {
     try {
       if(pending)sessionStorage.setItem(storageKey,JSON.stringify(pending));
@@ -24,6 +35,13 @@ globalThis.FloorplanChat = function ({snapshot, applyAnswer, canApply, renderSta
     if(!res.ok)throw Object.assign(Error("请求失败 · "+res.status),{status:res.status});
     return res.json();
   }
+  async function refreshInfo() {
+    if(!["127.0.0.1","localhost"].includes(location.hostname) || location.protocol!=="http:")return;
+    try {
+      const info=await api("info");
+      if(info?.agentName) {agentName=info.agentName;onAgentInfo?.(info);}
+    } catch { /* offline or server not yet started */ }
+  }
   async function poll() {
     const job=pending;
     if(!job)return;
@@ -39,11 +57,12 @@ globalThis.FloorplanChat = function ({snapshot, applyAnswer, canApply, renderSta
       }
       if(res.status==="ready") {
         if(!canApply()){later();return;}
-        const result=applyAnswer(job.snapshot,res.answer);
+        const result=await applyAnswer(job.snapshot,res.answer,agentName);
         finish(result);return;
       }
       if(res.status==="cancelled"){finish("请求已取消");return;}
-      show(res.status==="thinking"?"GPT 正在思考…":"已排队 · 等待当前聊天接收");later();
+      const label=actionText(job.snapshot.action,job.snapshot.actionOptions);
+      show(res.status==="thinking"?agentName+" 正在处理 "+label+"…":"已排队（"+label+"）· 等待当前聊天接收");later();
     } catch(e) {
       if(pending!==job)return;
       if(e.status===404 && job.sent){finish("服务中已找不到此请求，可重新提交");return;}
@@ -54,19 +73,20 @@ globalThis.FloorplanChat = function ({snapshot, applyAnswer, canApply, renderSta
   return {
     get pending(){return Boolean(pending);},
     get status(){return status;},
-    start(){if(pending){show("正在恢复排布请求…");later(0);}},
-    submit(){
+    get agentName(){return agentName;},
+    start(){refreshInfo();if(pending){show("正在恢复协作请求…");later(0);}},
+    submit(action="floorplan",options={}){
       if(pending)return;
       if(!["127.0.0.1","localhost"].includes(location.hostname) || location.protocol!=="http:"){
         show("协作版需要本机服务，请使用 serve 输出的本机地址。");return;
       }
-      pending={id:crypto.randomUUID(),snapshot:snapshot(),sent:false,cancel:false};
-      persist();show("正在提交当前布局…");later(0);
+      const snap=snapshot(action,options);
+      pending={id:crypto.randomUUID(),snapshot:snap,sent:false,cancel:false};
+      persist();show("正在提交 "+actionText(action,options)+"…");later(0);
     },
     cancel(){
       if(!pending)return;
       pending.cancel=true;persist();show("正在取消请求…");
-      // An in-flight poll will see the flag; a scheduled poll runs shortly.
     }
   };
 };

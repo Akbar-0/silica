@@ -1,19 +1,26 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>General Floorplan</title><link rel="stylesheet" href="style.css"></head>
+<title>Virtuoso Floorplan</title><link rel="stylesheet" href="style.css"></head>
 <body>
 <header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>版图绘制</div><div class="project" id="project"></div><button id="toggleTree" aria-expanded="true">层次树</button><span id="saved">本机草图</span></header>
 <main><aside><div class="sidehead"><strong>实例层次</strong><span id="masters"></span></div>
 <label class="search"><span aria-hidden="true">⌕</span><input id="find" type="search" placeholder="搜索实例或模块" aria-label="搜索实例或模块"></label>
 <nav id="tree" aria-label="设计层次"></nav><div class="sidefoot"><span class="keyline"></span><span id="sourceDate"></span></div></aside>
-<section class="editor"><div class="pagehead"><div><div class="path" id="crumb"></div><h1>General Floorplan</h1></div>
-<div class="plan-actions"><label for="guidance">本轮摆放要求 <small>选填</small>
-<textarea id="guidance" rows="2" placeholder="例如：保留输入差分对的交叉排列，把同型 dummy 对称放在两端"></textarea></label>
-<button id="auto" class="primary"><span aria-hidden="true">▦</span> Auto Floorplan</button></div></div>
+<section class="editor"><div class="pagehead"><div><div class="path" id="crumb"></div><h1>Virtuoso Floorplan</h1></div>
+<div class="plan-actions"><label class="guidance-box" for="guidance">本轮建议 / 要求 <small>选填 · 复用于右侧全部协作按钮</small>
+<textarea id="guidance" rows="2" placeholder="例如：保留差分对交叉排列并把 dummy 放两端；或：M2/M3 对称布线并加双重护环；或：反向导入已有版图"></textarea></label>
+<div class="action-grid">
+<div class="action-cell"><button id="auto" class="primary" data-action="floorplan"><span aria-hidden="true">▦</span> Auto Floorplan</button></div>
+<div class="action-cell"><button id="autoRoute" class="action-btn route-btn" data-action="routing"><span aria-hidden="true">⎇</span> Auto Routing</button></div>
+<div class="action-cell"><button id="reverseImport" class="action-btn" data-action="reverse_import"><span aria-hidden="true">⤓</span> 反向导入版图</button>
+<label class="opt-toggle" title="反向导入已有 OA 版图时同时提取 Guard Ring、金属连线与过孔"><input id="reverseIncludeRouting" type="checkbox" checked> 含护环与金属连线</label></div>
+<div class="action-cell"><button id="generateOa" class="action-btn oa-btn" data-action="generate_oa"><span aria-hidden="true">◈</span> 生成 Virtuoso 版图</button>
+<label class="opt-toggle" title="勾选后，生成前后触发独立 Agent 复核网页版图与实际 OA/GDS 版图"><input id="independentReview" type="checkbox" checked> 独立 Agent 复核网页与实版</label></div>
+</div></div></div>
 <div class="request" id="requestPanel" hidden><span id="requestStatus" role="status" aria-live="polite"></span><button id="cancelReq" hidden>取消请求</button></div>
 <div class="metrics"><div><small>当前层次</small><b id="cellName"></b></div><div><small id="sizeLabel">规划外框</small><b id="size"></b></div><div><small>面积</small><b id="area"></b></div><div><small>当前层布局块</small><b id="count"></b></div></div>
-<div class="drawings"><div class="desk"><div class="deskhead"><strong id="drawingTitle">布局画布</strong><div class="tools"><button id="rotate" title="R · 顺时针 90°">旋转</button><button id="flipX" title="Shift+R · 左右镜像">左右镜像</button><button id="flipY" title="Ctrl+R · 上下镜像">上下镜像</button><span></span><button id="undo" title="撤销上次排布" disabled>撤销</button><span></span><button id="layoutLocate" title="放大所选布局块">定位选区</button><button id="minus" aria-label="缩小">−</button><button id="fit">适配</button><button id="plus" aria-label="放大">+</button></div></div>
-<div class="plot" id="plot"><svg id="svg" tabindex="0" aria-label="交互式布局画布"></svg><strong id="overlapWarning" role="status" hidden>当前层有晶体管或标单重叠！</strong><div id="ruler"></div></div>
+<div class="drawings"><div class="desk"><div class="deskhead"><strong id="drawingTitle">布局画布</strong><div class="tools"><button id="toggleRouting" aria-pressed="false" title="显示或隐藏当前层金属连线、过孔与 Guard Ring">显示连线</button><span></span><button id="rotate" title="R · 顺时针 90°">旋转</button><button id="flipX" title="Shift+R · 左右镜像">左右镜像</button><button id="flipY" title="Ctrl+R · 上下镜像">上下镜像</button><span></span><button id="undo" title="撤销上次排布" disabled>撤销</button><span></span><button id="layoutLocate" title="放大所选布局块">定位选区</button><button id="minus" aria-label="缩小">−</button><button id="fit">适配</button><button id="plus" aria-label="放大">+</button></div></div>
+<div class="plot" id="plot"><svg id="svg" tabindex="0" aria-label="交互式布局画布"></svg><strong id="overlapWarning" role="status" hidden>当前层有晶体管或标单重叠！</strong><div id="routingLegend" hidden></div><div id="ruler"></div></div>
 <div class="deskfoot"><span id="hint"></span><b id="alert"></b></div></div>
 <div class="desk schematic"><div class="deskhead"><strong>电路原理图</strong>
 <div class="tools"><button id="schLocate" disabled>定位选区</button><span></span><button id="schMinus" aria-label="缩小原理图">−</button><button id="schFit" aria-label="适配原理图">适配</button><button id="schPlus" aria-label="放大原理图">+</button></div></div>
@@ -23,4 +30,4 @@
 <details class="method"><summary>尺寸估算与数据来源</summary><div id="methodText"></div></details>
 </section></main>
 
-<script src="design.js"></script><script src="initial-plan.js"></script><script src="reviewed-placement.js"></script><script src="geometry.js"></script><script src="placement-review.js"></script><script src="shared-layout.js"></script><script src="physical-layout.js"></script><script src="schematic-data.js"></script><script src="schematic.js"></script><script src="chat.js"></script><script src="app.js"></script></body></html>
+<script src="design.js"></script><script src="initial-plan.js"></script><script src="reviewed-placement.js"></script><script src="physical-plan.js"></script><script src="routing-plan.js"></script><script src="geometry.js"></script><script src="placement-review.js"></script><script src="shared-layout.js"></script><script src="physical-layout.js"></script><script src="schematic-data.js"></script><script src="schematic.js"></script><script src="chat.js"></script><script src="app.js"></script></body></html>

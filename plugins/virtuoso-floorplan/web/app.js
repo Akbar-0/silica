@@ -4,14 +4,227 @@
   const P=PhysicalLayout, seed=PlacementReview.revisedSeed(base,review);
   const logical=SharedFloorplan.create(data,seed);
   const model=P.create(data,logical), {root,all}=model;
+  const rawPhys=globalThis.PHYSICAL_PLAN || globalThis.GEMINI_PHYSICAL_PLAN || null;
+  const physicalPlan=rawPhys && rawPhys.revision===data.revision && rawPhys.masters && Object.keys(rawPhys.masters).length ? rawPhys : null;
+  if(physicalPlan && !model.restore(physicalPlan.masters))throw Error("Invalid saved physical plan");
+  let routingPlan=(() => {
+    const raw=globalThis.ROUTING_PLAN || globalThis.GEMINI_ROUTING_PLAN || null;
+    if(raw && (!raw.revision || raw.revision===data.revision)) return raw;
+    return {revision:data.revision,edition:"empty",masters:{}};
+  })();
+  let showRouting=false;
+  const hiddenLayers=new Set();
+  const DEFAULT_METALS={
+    M1:{color:"#60a5fa",label:"M1"},
+    M2:{color:"#f87171",label:"M2"},
+    M3:{color:"#c084fc",label:"M3"},
+    M4:{color:"#fbbf24",label:"M4"},
+    M5:{color:"#f472b6",label:"M5"},
+    M6:{color:"#34d399",label:"M6"},
+    M7:{color:"#38bdf8",label:"M7"},
+    M8:{color:"#fb923c",label:"M8"},
+    M9:{color:"#a3e635",label:"M9"},
+    M10:{color:"#e879f9",label:"M10"}
+  };
+  const GR_STYLES={
+    GUARD_NW:{fill:"#2dd4bf",stroke:"#14b8a6",label:"N+ GuardRing"},
+    GUARD_ISO:{fill:"#f472b6",stroke:"#ec4899",label:"Iso GuardRing"},
+    GUARD_PSUB:{fill:"#4ade80",stroke:"#22c55e",label:"P+ GuardRing"}
+  };
+  function metalStyle(name) {
+    const custom=routingPlan?.layerStack?.[name];
+    if(custom)return {color:custom.color||"#94a3b8",label:custom.label||name};
+    return DEFAULT_METALS[name] || {color:"#94a3b8",label:name};
+  }
+  function activeLayerOrder(rt) {
+    const seen=new Set();
+    const order=[];
+    const preferred=routingPlan?.layerOrder || Object.keys(DEFAULT_METALS);
+    for(const lyr of preferred) {
+      if((rt.wires||[]).some(w=>w[0]===lyr)){seen.add(lyr);order.push(lyr);}
+    }
+    for(const w of rt.wires||[]) {
+      if(w[0] && !seen.has(w[0])){seen.add(w[0]);order.push(w[0]);}
+    }
+    return order;
+  }
+  const currentRouting=()=>routingPlan?.masters?.[current.master] || null;
+  function expandBusExpr(expr) {
+    const out=[];
+    for(const raw of String(expr||"").split(",")) {
+      const tok=raw.trim();
+      if(!tok)continue;
+      const m=tok.match(/^(.+)<(\d+):(\d+)>$/);
+      if(m) {
+        const baseName=m[1], a=+m[2], b=+m[3], step=a<=b?1:-1;
+        for(let i=a;step>0?i<=b:i>=b;i+=step)out.push(baseName+"<"+i+">");
+      } else out.push(tok);
+    }
+    return out;
+  }
+  function traceNetByName(netName) {
+    if(!netName)return;
+    if(tracedNet?.name===netName) {tracedNet=null;message="";tree();details();draw();return;}
+    const pins={};
+    for(const child of current.children) {
+      const own=P.owner(child);
+      for(const [pin,net] of Object.entries(child.spec.nets||{})) {
+        if(net!==netName && !expandBusExpr(net).includes(netName))continue;
+        if(!pins[own])pins[own]=[];
+        if(!pins[own].includes(pin))pins[own].push(pin);
+      }
+    }
+    chosen.clear();selected=current;tracedNet={name:netName,pins};lastClick=null;
+    message="正在高亮网络 "+netName+"（再次点击或点空白处取消）";
+    tree();details();draw();
+  }
+  function toggleLayerFilter(key) {
+    if(hiddenLayers.has(key))hiddenLayers.delete(key);
+    else hiddenLayers.add(key);
+    draw();
+  }
+  function updateRoutingUI() {
+    const btn=$("toggleRouting"), leg=$("routingLegend"), rt=currentRouting();
+    if(btn) {
+      btn.setAttribute("aria-pressed",String(showRouting));
+      btn.textContent=showRouting?"隐藏连线":"显示连线";
+    }
+    if(!leg)return;
+    if(!showRouting || !rt) {leg.hidden=true;return;}
+    leg.hidden=false;
+    leg.replaceChildren();
+    const pills=[];
+    if(rt.guardRings?.length)pills.push(["GUARD","#2dd4bf","GuardRing"]);
+    for(const lyr of activeLayerOrder(rt)) {
+      const st=metalStyle(lyr);
+      pills.push([lyr,st.color,st.label]);
+    }
+    if(rt.vias?.length)pills.push(["VIA","#ffffff","Via"]);
+    if(rt.ports?.length)pills.push(["PORT","#74fff2","Port"]);
+    for(const [layerKey,col,lbl] of pills) {
+      const b=html("button","rl-item");
+      b.type="button";
+      b.dataset.layerFilter=layerKey;
+      const visible=!hiddenLayers.has(layerKey);
+      b.setAttribute("aria-pressed",String(visible));
+      b.title=(visible?"点击隐藏 ":"点击显示 ")+lbl;
+      const sw=html("i","rl-sw");
+      sw.style.background=col;
+      b.append(sw,lbl);
+      b.onclick=ev=>{ev.stopPropagation();toggleLayerFilter(layerKey);};
+      leg.append(b);
+    }
+    const grCnt=rt.summary?.guardRings ?? (rt.guardRings?.length || 0);
+    const wireCnt=rt.summary?.wires ?? (rt.wires?.length || 0);
+    const viaCnt=rt.summary?.vias ?? (rt.vias?.length || 0);
+    const shorts=rt.summary?.shorts ?? 0;
+    const ties=rt.summary?.bodyViaGuardRing;
+    const parts=[grCnt+" 圈 GuardRing"];
+    if(Number.isFinite(ties) && ties>0)parts.push(ties+" "+(rt.summary?.tieLabel || "体端直连"));
+    parts.push(wireCnt+" 线 / "+viaCnt+" 过孔");
+    parts.push(shorts+" 短路");
+    leg.append(html("span","rl-meta",parts.join(" · ")));
+  }
+  function paintGuardRings(rt) {
+    if(hiddenLayers.has("GUARD") || !rt.guardRings?.length)return;
+    const g=el("g",{"data-routing-layer":"guard-rings"},svg);
+    const activeNet=tracedNet?.name || null;
+    for(const gr of rt.guardRings) {
+      const st=GR_STYLES[gr.type] || GR_STYLES.GUARD_PSUB;
+      const [ox0,oy0,ox1,oy1]=gr.outer, [ix0,iy0,ix1,iy1]=gr.inner;
+      const [sox0,soy0]=screen(ox0,oy0), [sox1,soy1]=screen(ox1,oy1);
+      const [six0,siy0]=screen(ix0,iy0), [six1,siy1]=screen(ix1,iy1);
+      if(sox1<0 || soy1<0 || sox0>svg.clientWidth || soy0>svg.clientHeight)continue;
+      const hit=activeNet===gr.net, dim=activeNet && !hit;
+      const rg=el("g",{"data-route-net":gr.net,"data-guard-ring":gr.id},g);
+      el("title",{},rg,gr.id+" · "+st.label+" · 网络="+gr.net+(gr.bodyTies?" · "+gr.bodyTies+" 体端直连":""));
+      const d="M "+sox0+" "+soy0+" H "+sox1+" V "+soy1+" H "+sox0+" Z M "+six0+" "+siy0+" H "+six1+" V "+siy1+" H "+six0+" Z";
+      el("path",{d,"fill-rule":"evenodd",fill:st.fill,"fill-opacity":dim?0.12:hit?0.68:0.38,
+        stroke:hit?"#ffffff":st.stroke,"stroke-width":hit?2.2:1.1,"stroke-opacity":dim?0.22:0.92},rg);
+      if(cam.s>=2.2 && gr.ties?.length) {
+        const tg=el("g",{"pointer-events":"none"},rg);
+        for(const [bx,by,tx,ty] of gr.ties) {
+          const [sx0,sy0]=screen(bx,by), [sx1,sy1]=screen(tx,ty);
+          el("line",{x1:sx0,y1:sy0,x2:sx1,y2:sy1,stroke:st.fill,"stroke-opacity":dim?0.12:0.55,"stroke-width":Math.max(0.8,0.14*cam.s),"stroke-dasharray":"2 2"},tg);
+          el("circle",{cx:sx0,cy:sy0,r:Math.max(1.3,0.18*cam.s),fill:st.fill,"fill-opacity":dim?0.18:0.85},tg);
+        }
+      }
+      if((sox1-sox0)>48 && cam.s>=1.1) {
+        el("text",{x:sox0+3,y:soy0-3,fill:st.fill,"fill-opacity":dim?0.25:0.95,"font-size":Math.min(12,Math.max(9,cam.s*2.2)),
+          "font-weight":600,"paint-order":"stroke",stroke:"#0f1c24","stroke-width":2.5},rg,gr.id+" ("+gr.net+")");
+      }
+    }
+  }
+  function paintRoutingOverlay(rt) {
+    const activeNet=tracedNet?.name || null;
+    const wg=el("g",{"data-routing-layer":"metals"},svg);
+    const layerOrder=activeLayerOrder(rt);
+    const byLayer=new Map(layerOrder.map(l=>[l,[]]));
+    for(const w of rt.wires||[]) {
+      if(byLayer.has(w[0]))byLayer.get(w[0]).push(w);
+    }
+    for(const lyr of layerOrder) {
+      if(hiddenLayers.has(lyr))continue;
+      const col=metalStyle(lyr).color;
+      const lg=el("g",{"data-metal":lyr},wg);
+      const list=byLayer.get(lyr);
+      for(let pass=0;pass<2;pass++) {
+        if(pass===1 && !activeNet)break;
+        for(const seg of list) {
+          const [,net,x0,y0,x1,y1,width,role="sig"]=seg;
+          const isHit=activeNet===net;
+          if(activeNet && ((pass===0 && isHit) || (pass===1 && !isHit)))continue;
+          const hw=width*0.5;
+          const rx0=Math.min(x0,x1)-hw, ry0=Math.min(y0,y1)-hw;
+          const rw=Math.abs(x1-x0)+width, rh=Math.abs(y1-y0)+width;
+          const [sx,sy]=screen(rx0,ry0);
+          const sw=Math.max(1.2,rw*cam.s), sh=Math.max(1.2,rh*cam.s);
+          if(sx+sw<0 || sy+sh<0 || sx>svg.clientWidth || sy>svg.clientHeight)continue;
+          const op=activeNet?(isHit?0.98:0.10):(lyr==="M4"?0.76:0.86);
+          const r=el("rect",{x:sx,y:sy,width:sw,height:sh,fill:isHit?"#fff3a1":col,"fill-opacity":op,
+            stroke:isHit?col:"none","stroke-width":isHit?1.2:0,"data-route-net":net,"data-wire-layer":lyr},lg);
+          el("title",{},r,net+" · "+lyr+" ("+role+") · 宽 "+fmt(width,2)+" µm");
+        }
+      }
+    }
+    if(!hiddenLayers.has("VIA") && (cam.s>=1.5 || activeNet) && rt.vias?.length) {
+      const vg=el("g",{"data-routing-layer":"vias","pointer-events":"none"},svg);
+      for(const v of rt.vias) {
+        const [vtype,net,vx,vy,vszRaw]=v;
+        const vsz=Number.isFinite(vszRaw)?vszRaw:(vtype==="VIA56"?0.36:0.26);
+        const isHit=activeNet===net;
+        if(activeNet && !isHit && cam.s<2.8)continue;
+        const [sx,sy]=screen(vx,vy);
+        if(sx<-4 || sy<-4 || sx>svg.clientWidth+4 || sy>svg.clientHeight+4)continue;
+        const s=Math.max(2.0,vsz*cam.s);
+        el("rect",{x:sx-s/2,y:sy-s/2,width:s,height:s,fill:isHit?"#fff8b8":"#ffffff",
+          "fill-opacity":activeNet?(isHit?0.98:0.14):0.90,stroke:"#0f172a","stroke-width":0.5},vg);
+      }
+    }
+    if(!hiddenLayers.has("PORT") && rt.ports?.length && cam.s>=0.9) {
+      const pg=el("g",{"data-routing-layer":"ports"},svg);
+      for(const p of rt.ports) {
+        const [sx,sy]=screen(p.x,p.y);
+        if(sx<-20 || sy<-20 || sx>svg.clientWidth+20 || sy>svg.clientHeight+20)continue;
+        const isHit=activeNet===p.net, dim=activeNet && !isHit;
+        const g=el("g",{"data-route-net":p.net,"data-port":p.name},pg);
+        el("circle",{cx:sx,cy:sy,r:isHit?4.5:2.8,fill:isHit?"#fff3a1":"#74fff2","fill-opacity":dim?0.18:0.95,stroke:"#0f1c24","stroke-width":0.9},g);
+        if(cam.s>=1.4 || isHit) {
+          el("text",{x:sx+4,y:sy+(p.y<0?-4:11),fill:isHit?"#fff3a1":"#d9f7f2","fill-opacity":dim?0.2:0.95,
+            "font-size":10,"font-weight":600,"paint-order":"stroke",stroke:"#0f1c24","stroke-width":2.5},g,p.name);
+        }
+      }
+    }
+  }
   const $=id=>document.getElementById(id), svg=$("svg");
-  document.title=root.id+" · General Floorplan";
+  document.title=root.id+" · Virtuoso Floorplan";
   $("project").append(data.top.split("/")[0]+" ",html("span","","/")," "+root.id);
   const fmt=(v,n=1)=>Number(v).toLocaleString("en-US",{maximumFractionDigits:n});
   const dims=(w,h)=>fmt(w,2)+" × "+fmt(h,2)+" µm";
   const areaText=a=>a>=1e6 ? fmt(a/1e6,3)+" mm²" : fmt(a,1)+" µm²";
   const theme=n=>F.kinds[n.kind];
-  const key="virtuoso-floorplan:layout:"+data.revision;
+  const editionTag=physicalPlan?.edition || review.edition || "1";
+  const key="virtuoso-floorplan:layout:"+data.revision+(physicalPlan?":"+editionTag:"");
   const expanded=new Set([root.path]);
   let current=root, selected=root, cam=null, drag=null, history=[], message="";
   const guidance=$("guidance"), drafts=new Map();
@@ -42,7 +255,7 @@
   const roleText=r=>r.label+" · "+r.reason;
   const chosen=new Set();
   let tracedNet=null;
-  if(base.physical && !model.restore(base.physical))throw Error("Invalid initial placement");
+  if(!physicalPlan && base.physical && !model.restore(base.physical))throw Error("Invalid initial placement");
   const positionNodes=[...all.values()].filter(n=>n.parent && !n.parent.hard);
   const opening=new Map(positionNodes.map(n=>[n.path,[n.x,n.y,n.w,n.h]]));
   const positionState=model.state, applyState=model.restore;
@@ -143,7 +356,8 @@
           const toggle=html("button","twist",expanded.has(path)?"▾":"▸");
           toggle.setAttribute("aria-label","展开或折叠 "+path);
           toggle.onclick=()=>{if(expanded.has(path))expanded.delete(path);else expanded.add(path);treeRender();};
-          const select=html("button","node",id+" · "+members.length+" 个单指");
+          const unitLbl=P.isMos(members[0])?" 个单指":" 个单元";
+          const select=html("button","node",id+" · "+members.length+unitLbl);
           select.title=path;select.onclick=ev=>{if(current!==n)go(n);selectMembers(members,ev.ctrlKey);};
           r.append(toggle,select);frag.append(r);
           if(expanded.has(path))members.forEach(c=>row(c,level+2));
@@ -185,7 +399,7 @@
       attr([...chosen].map(v=>v.id).join(" · "));
       const roles=new Set([...chosen].map(v=>{const role=deviceRole(v);return role && roleText(role);}));
       if(roles.size===1 && !roles.has(null))attr([...roles][0]);
-      if([...chosen].every(v=>v.spec.owner)) {
+      if([...chosen].every(v=>v.spec.owner && P.isMos(v))) {
         const axes=new Set([...chosen].map(v=>P.channelAxes(v).widthAxis));
         attr(axes.size===1?axisText(n):"选区内同时含有横栅与竖栅单指");
       }
@@ -197,7 +411,7 @@
     const role=deviceRole(n);
     if(role)attr(roleText(role));
     if(n.spec.note) attr(n.spec.note);
-    if(n.spec.owner)attr(axisText(n));
+    if(n.spec.owner && P.isMos(n))attr(axisText(n));
     if(n.def?.layout) {
       const [w,h,source]=n.def.layout;
       attr("已有 layout · "+source+" · "+dims(w,h)+(n.hard?"":"（尺寸参考）"));
@@ -280,7 +494,6 @@
         el("rect",{x:x+b.x*cam.s,y:y+b.y*cam.s,width:cw,height:ch,fill:color,"fill-opacity":".045",stroke:color,"stroke-opacity":".28","stroke-width":.8,"pointer-events":"none"},g);
       }
     }
-    // An asymmetric L shows orientation even on a square, otherwise blank device.
     if(w>=9 && h>=9) {
       const len=Math.min(9,w*.23,h*.23);
       const turn=n.orientation%4;
@@ -316,9 +529,13 @@
     }
     $("ruler").hidden=current.hard;
     const {nodes:hits,pairs}=report(current);
+    const rt=showRouting ? currentRouting() : null;
+    if(rt) paintGuardRings(rt);
     const nodes=current.children.filter(n=>n!==selected);
     if(current.children.includes(selected)) nodes.push(selected);
     nodes.forEach(n=>paintBlock(n,hits.has(n)));
+    if(rt) paintRoutingOverlay(rt);
+    updateRoutingUI();
     for(const pair of pairs) {
       const [px,py]=screen(pair.x,pair.y);
       el("rect",{x:px,y:py,width:pair.w*cam.s,height:pair.h*cam.s,fill:"#ff596d","fill-opacity":.22,
@@ -332,7 +549,12 @@
       pairs.length?pairs.length+" 对重叠 · "+examples.join("、")+(pairs.length>examples.length?" 等":""):"",
       ancestor?"上层 "+ancestor.path+" 有重叠":""
     ].filter(Boolean).join(" ｜ ");
-    $("hint").textContent=message || (current.hard?"标准单元外框取自 layout，内部 MOS 按逻辑展示":"同类贴边吸附 · Alt 拖动自由摆放 · Ctrl+单击复选 · R 顺转");
+    const routedCount=Object.keys(routingPlan?.masters||{}).length;
+    $("hint").textContent=message || (
+      showRouting && !rt ? "已开启连线显示 · 当前模块暂无布线数据（当前工作区含 "+routedCount+" 个已布线模块，可点击 Auto Routing 或反向导入）" :
+      showRouting && rt ? "连线与 Guard Ring 已显示 · 点击金属线/护环/端口可双向高亮原理图 · 点击右下角图例可按层过滤" :
+      current.hard?"标准单元外框取自 layout，内部 MOS 按逻辑展示":"同类贴边吸附 · Alt 拖动自由摆放 · Ctrl+单击复选 · R 顺转"
+    );
   }
   function render(){tree();info();draw();}
   function only(n) {
@@ -381,9 +603,13 @@
   },true);
   svg.addEventListener("pointerdown",ev=>{
     if(ev.button!==0 || drag)return;
+    const routeNet=showRouting ? ev.target.closest("[data-route-net]")?.getAttribute("data-route-net") : null;
     const node=all.get(ev.target.closest("[data-block]")?.getAttribute("data-block"));
     const [x,y]=point(ev);
     svg.focus({preventScroll:true});
+    if(routeNet && !ev.altKey) {
+      traceNetByName(routeNet);return;
+    }
     if(ev.ctrlKey && node) {
       toggleSelection(node);lastClick=null;tree();details();draw();return;
     }
@@ -428,69 +654,119 @@
     return layer.children.filter(n=>n.w>0 && n.h>0).map(n=>({
       path:n.path,master:n.master,kind:n.kind,deviceNets:n.spec.deviceNets,role:theme(n)[0],x:n.x,y:n.y,w:n.w,h:n.h,orientation:n.orientation,
       initial:opening.get(n.path),nets:n.spec.nets,
-      ...(n.spec.owner?{owner:n.spec.owner,copy:n.spec.copy,finger:n.spec.finger,mos:n.spec.mos,channelAxes:P.channelAxes(n)}:{})
+      ...(n.spec.owner?{owner:n.spec.owner,copy:n.spec.copy,finger:n.spec.finger,
+        ...(n.spec.mos?{mos:n.spec.mos,channelAxes:P.channelAxes(n)}:{})}:{})
     }));
   }
   function requestStatus() {
-    $("auto").disabled=chat.pending || current.hard || !current.children.some(c=>c.w>0);
+    const disabled=chat.pending || current.hard || !current.children.some(c=>c.w>0);
+    $("auto").disabled=disabled;
+    $("autoRoute").disabled=disabled;
+    $("reverseImport").disabled=chat.pending || current.hard;
+    $("generateOa").disabled=disabled;
     $("requestPanel").hidden=!chat.status;
     $("requestStatus").textContent=chat.status;
     $("cancelReq").hidden=!chat.pending;
-
+  }
+  async function reloadRoutingFromServer() {
+    try {
+      const res=await fetch("/api/routing",{cache:"no-store",signal:AbortSignal.timeout(6000)});
+      if(!res.ok)return false;
+      const fresh=await res.json();
+      if(fresh && fresh.masters) {
+        routingPlan=fresh;
+        return true;
+      }
+    } catch { /* ignore */ }
+    return false;
   }
   const chat=FloorplanChat({
-    snapshot:()=>{
+    snapshot:(action="floorplan",actionOptions={})=>{
       const {nodes,pairs}=report(current), blocks=blocksAt(current);
       const dummyDevices=PlacementReview.dummyDevices(data.cells[current.master].items);
+      const rt=currentRouting();
       return {
-        design:data.revision,layoutSchema:4,layer:current.path,master:current.master,units:"µm",
+        design:data.revision,layoutSchema:5,action,actionOptions,
+        layer:current.path,master:current.master,units:"µm",
         masterInstances:model.uses(current),
         bounds:bounds(),selected:[...chosen].map(n=>n.path),blocks,
         userGuidance:guidance.value,dummyDevices,
-        planEdition:review.edition,review:PlacementReview.inspect(blocks,review.notes[current.master],dummyDevices),
+        hasRouting:Boolean(rt),routingSummary:rt?.summary || null,
+        planEdition:editionTag,review:PlacementReview.inspect(blocks,physicalPlan?.notes?.[current.master] ?? review.notes[current.master],dummyDevices),
         overlaps:[...nodes].map(n=>n.path),overlapPairs:pairs,
         matchGroups:P.matchReview(current),collisionLeaves:collisionGeometry(current),intent:PlacementReview.intent
       };
     },
     canApply:()=>!drag,
-    applyAnswer:(snap,answer)=>{
+    applyAnswer:async (snap,answer,agent="AI")=>{
       const layer=all.get(snap.layer);
-      if(!layer || snap.layoutSchema!==4 || snap.design!==data.revision || JSON.stringify(blocksAt(layer))!==JSON.stringify(snap.blocks) ||
-          JSON.stringify(collisionGeometry(layer))!==JSON.stringify(snap.collisionLeaves))
+      const action=snap.action || "floorplan";
+      if(!layer || snap.design!==data.revision)
+        return "设计版本已变化，本次结果已过期。";
+      if(action==="floorplan" && (JSON.stringify(blocksAt(layer))!==JSON.stringify(snap.blocks) ||
+          JSON.stringify(collisionGeometry(layer))!==JSON.stringify(snap.collisionLeaves)))
         return "布局已更新，本次结果已过期。可用当前草图重新提交。";
-      if(!answer || !Array.isArray(answer.moves) || typeof answer.reason!=="string")return "排布结果格式无效";
+      if(!answer || typeof answer.reason!=="string")return "协作结果格式无效";
+      const moves=Array.isArray(answer.moves)?answer.moves:[];
       if(answer.orientations && (typeof answer.orientations!=="object" || Array.isArray(answer.orientations) ||
-        Object.keys(answer.orientations).some(path=>!answer.moves.some(m=>m.path===path))))return "排布结果含无效朝向，已保留手摆。";
-      if(!answer.moves.length) {
-        const remaining=report(layer).pairs.length;
-        finishGuidance(snap);
-        return (remaining?"本层仍有 "+remaining+" 对重叠，保留手摆。":"GPT 已复核 · 保留所有位置。")+answer.reason;
+        Object.keys(answer.orientations).some(p=>!moves.some(m=>m.path===p))))
+        return "结果含无效朝向，已保留手摆。";
+      let movedCount=0;
+      if(moves.length) {
+        const edits=[],seen=new Set();
+        for(const m of moves) {
+          const n=all.get(m.path);
+          if(!n || n.parent!==layer || seen.has(n) || !Number.isFinite(m.x) || !Number.isFinite(m.y))
+            return "结果含无效位置，已保留手摆。";
+          seen.add(n);
+          const orientation=answer.orientations?.[m.path] ?? n.orientation;
+          if(!Number.isInteger(orientation) || orientation<0 || orientation>7)return "结果含无效朝向，已保留手摆。";
+          if(n.x!==m.x || n.y!==m.y || n.orientation!==orientation)edits.push([n,m.x,m.y,orientation]);
+        }
+        const before=positionState();
+        for(const [n,x,y,o] of edits){n.orientation=o;n.x=x;n.y=y;}
+        model.commit(layer);
+        if(report(layer).pairs.length){applyState(before);render();return "建议位置仍有晶体管或标单交叠，已保留手摆。"+answer.reason;}
+        if(edits.length){remember(before);movedCount=edits.length;}
       }
-      const edits=[],seen=new Set();
-      for(const m of answer.moves) {
-        const n=all.get(m.path);
-        if(!n || n.parent!==layer || seen.has(n) || !Number.isFinite(m.x) || !Number.isFinite(m.y))
-          return "排布结果含无效位置，已保留手摆。";
-        seen.add(n);
-        const orientation=answer.orientations?.[m.path] ?? n.orientation;
-        if(!Number.isInteger(orientation) || orientation<0 || orientation>7)return "排布结果含无效朝向，已保留手摆。";
-        if(n.x!==m.x || n.y!==m.y || n.orientation!==orientation)edits.push([n,m.x,m.y,orientation]);
+      let routingUpdated=false;
+      if(answer.routing && typeof answer.routing==="object") {
+        if(!routingPlan.masters)routingPlan.masters={};
+        routingPlan.masters[snap.master]=answer.routing;
+        routingUpdated=true;
+      } else if(answer.reloadRouting) {
+        routingUpdated=await reloadRoutingFromServer();
       }
-      const before=positionState();
-      for(const [n,x,y,o] of edits){n.orientation=o;n.x=x;n.y=y;}
-      model.commit(layer);
-      if(report(layer).pairs.length){applyState(before);render();return "建议位置仍有晶体管或标单交叠，已保留手摆。"+answer.reason;}
-      if(edits.length)remember(before);
+      if(routingUpdated)showRouting=true;
       finishGuidance(snap);
-      render();return "GPT 已调整 "+edits.length+" 个实例 · "+answer.reason;
+      render();
+      if(action==="routing")return agent+" 已更新 "+F.short(snap.master)+" 布线 · "+answer.reason;
+      if(action==="reverse_import")return agent+" 已完成反向导入 · "+answer.reason;
+      if(action==="generate_oa") {
+        const revTag=snap.actionOptions?.independentReview?"（已启用独立复核）":"";
+        return agent+" 已完成 Virtuoso 版图任务"+revTag+" · "+answer.reason;
+      }
+      if(!movedCount) {
+        const remaining=report(layer).pairs.length;
+        return (remaining?"本层仍有 "+remaining+" 对重叠，保留手摆。":agent+" 已复核 · 保留所有位置。")+answer.reason;
+      }
+      return agent+" 已调整 "+movedCount+" 个实例 · "+answer.reason;
     },
     renderStatus:requestStatus
   });
-  $("auto").onclick=()=>chat.submit();
+  $("auto").onclick=()=>chat.submit("floorplan",{});
+  $("autoRoute").onclick=()=>chat.submit("routing",{showRouting});
+  $("reverseImport").onclick=()=>chat.submit("reverse_import",{includeRouting:Boolean($("reverseIncludeRouting").checked)});
+  $("generateOa").onclick=()=>chat.submit("generate_oa",{independentReview:Boolean($("independentReview").checked)});
   $("cancelReq").onclick=()=>chat.cancel();
   $("undo").onclick=()=>{if(!history.length)return;applyState(history.pop());$("undo").disabled=!history.length;message="已撤销上一次排布";save();cam=null;render();};
   $("minus").onclick=()=>zoom(1/1.3);$("plus").onclick=()=>zoom(1.3);
   $("fit").onclick=()=>{cam=null;draw();};
+  $("toggleRouting").onclick=()=>{
+    showRouting=!showRouting;
+    if(!showRouting && message.startsWith("正在高亮网络")) message="";
+    draw();
+  };
   $("find").addEventListener("input",tree);
   $("toggleTree").onclick=()=>{
     const hidden=document.body.classList.toggle("no-tree");
@@ -501,9 +777,9 @@
   const method=$("methodText");
   for(const line of [
     "数据来自 "+data.top+"/schematic 与下层原理图。进入模块后，画布使用该 master 的局部坐标。编辑内部布局会同步到它的全部调用；在父层移动、旋转或镜像某个实例时，调整的是它在该父 master 内的放置。阵列逐位展开。",
-    "各层取实际摆放的外接矩形。模拟 MOS 按并联倍数和栅指数展开，每个小块可单独移动。相同型号和指尺寸可贴边吸附。Alt 拖动可暂时关闭吸附。",
-    "标准单元使用实测 prBoundary。已有定制 layout 的 bBox 列在实例检查中作参考。MOS、分段电阻与 MIM 取原理图几何参数估算；未知单元会标记为待标定占位。点选器件可查其口径。",
-    "Auto Floorplan 由当前聊天复核差分对的交叉次序、两侧重心、朝向和关键连接。碰撞只计单指 MOS 和硬标准单元，每对在共同父层绘出实际交叠区域。"
+    "各层取实际摆放的外接矩形。模拟 MOS 按并联倍数和栅指数展开，配置为多单元的无源阵列同样可按单元独立移动。相同型号和单元尺寸可贴边吸附，Alt 拖动可暂时关闭吸附。",
+    "标准单元使用实测 prBoundary。已有定制 layout 的 bBox 列在实例检查中作参考，也可通过「反向导入版图」将已有 OA 版图的金属、过孔与护环还原到本工作台。",
+    "右侧四个协作按钮复用同一「本轮建议 / 要求」输入框：Auto Floorplan 负责布局排布，Auto Routing 负责护环与多层布线规划，反向导入负责从已有 OA layout 提取，生成 Virtuoso 版图支持勾选「独立 Agent 复核网页与实版」执行双审闭环。"
   ]) method.append(html("p","",line));
   const path=new URLSearchParams(location.hash.slice(1)).get("instance") || "";
   const entry=all.get(path);

@@ -80,7 +80,13 @@ def leaf(i, rule):
             w,h=tile(unit[0]*nf,unit[1],m)
             note=f"单指 W/L {width:g}/{length:g} µm · {nf} 指 × {m} 倍 · 外框估算"
         elif "size_um" in rule:
-            w,h=rule["size_um"];note="工艺配置提供的实例外框"
+            uw,uh=rule["size_um"]
+            if rule.get("split_units") and m>1:
+                i["unitArray"]=dict(count=m,unitSize=[uw,uh],label=f"{uw:g}×{uh:g} µm")
+                w,h=tile(uw,uh,m)
+                note=f"工艺配置多单元阵列 · {m} 单元 × {uw:g}×{uh:g} µm"
+            else:
+                w,h=uw,uh;note="工艺配置提供的实例外框"
         elif kind in {"res","cap"}:
             scale=rule.get("length_scale_um",1e6)
             w,h=value(p,"w")*scale,value(p,"l")*scale
@@ -89,8 +95,15 @@ def leaf(i, rule):
                 series=value(p,"srs",default=segments/par)
                 if min(par,series)<1 or int(par)!=par or int(series)!=series:raise ValueError("invalid resistor segments")
                 gap=value(p,"segSp",default=.25/scale)*scale
-                w,h=tile(h+1.2,series*w+(series-1)*gap+.6,m*int(par))
-            else:w,h=tile(w+1,h+1,m)
+                uw,uh=h+1.2,series*w+(series-1)*gap+.6
+                if rule.get("split_units") and m*int(par)>1:
+                    i["unitArray"]=dict(count=m*int(par),unitSize=[round(uw,4),round(uh,4)],label="分段电阻单元")
+                w,h=tile(uw,uh,m*int(par))
+            else:
+                uw,uh=w+1,h+1
+                if rule.get("split_units") and m>1:
+                    i["unitArray"]=dict(count=m,unitSize=[round(uw,4),round(uh,4)],label="单位电容")
+                w,h=tile(uw,uh,m)
             note="原理图几何与经验引出余量估算"
         elif kind in {"idealC","idealR"}:
             w=h=math.sqrt(value(p,"c")*1e15*m/2 if kind=="idealC" else value(p,"r")*m/1000)

@@ -48,14 +48,29 @@ globalThis.PhysicalLayout=(()=>{
 
   function split(i) {
     const m=i.mos;
-    if(!m)return [i];
-    const units=[],count=m.copies*m.fingers;
-    for(let copy=1;copy<=m.copies;copy++)for(let finger=1;finger<=m.fingers;finger++) {
-      const name=count===1?i.name:i.name+"@"+copy+"."+finger;
-      units.push({...i,name,owner:i.name,copy,finger,size:m.unitSize,
-        note:i.name+" · 第 "+copy+"/"+m.copies+" 倍，第 "+finger+"/"+m.fingers+" 指 · W/L "+m.fingerWidth+"/"+m.length+" µm"});
+    if(m) {
+      const units=[],count=m.copies*m.fingers;
+      for(let copy=1;copy<=m.copies;copy++)for(let finger=1;finger<=m.fingers;finger++) {
+        const name=count===1?i.name:i.name+"@"+copy+"."+finger;
+        units.push({...i,name,owner:i.name,copy,finger,size:m.unitSize,
+          note:i.name+" · 第 "+copy+"/"+m.copies+" 倍，第 "+finger+"/"+m.fingers+" 指 · W/L "+m.fingerWidth+"/"+m.length+" µm"});
+      }
+      return units;
     }
-    return units;
+    const arr=i.unitArray || i.capUnits;
+    if(arr && Array.isArray(arr.specs) && arr.specs.length>1) {
+      return arr.specs.map((sp,idx)=>({...i,name:i.name+"@"+(idx+1),owner:i.name,copy:idx+1,finger:1,
+        size:sp.size,note:i.name+" · 单元 "+(idx+1)+"/"+arr.specs.length+(sp.label||arr.label?" · "+(sp.label||arr.label):"")}));
+    }
+    if(arr && arr.count>1 && Array.isArray(arr.unitSize)) {
+      const units=[];
+      for(let k=1;k<=arr.count;k++) {
+        units.push({...i,name:i.name+"@"+k,owner:i.name,copy:k,finger:1,size:arr.unitSize,
+          note:i.name+" · 单元 "+k+"/"+arr.count+(arr.label?" · "+arr.label:"")});
+      }
+      return units;
+    }
+    return [i];
   }
   // Four sites in each quartet give A and B equal first moments. Alternate
   // ABBA / BAAB on successive rows to distribute edge exposure.
@@ -139,6 +154,7 @@ globalThis.PhysicalLayout=(()=>{
   function compatible(a,b) {
     if(a.master!==b.master)return false;
     if(isMos(a))return a.spec.mos.length===b.spec.mos.length && a.spec.mos.fingerWidth===b.spec.mos.fingerWidth;
+    if(a.spec.unitArray || a.spec.capUnits)return a.spec.size[0]===b.spec.size[0] && a.spec.size[1]===b.spec.size[1];
     return a.hard || a.children.length>0;
   }
   function snap(layer,members,scale) {

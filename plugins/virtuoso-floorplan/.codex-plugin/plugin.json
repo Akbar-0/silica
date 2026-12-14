@@ -1,11 +1,10 @@
 {
   "name": "virtuoso-floorplan",
-  "version": "0.1.0",
-  "description": "Explore a Virtuoso hierarchy and collaboratively floorplan analog devices and digital cells.",
-  "skills": "./skills/",
+  "version": "1.0.0",
+  "description": "Hierarchical Virtuoso schematic-linked floorplanning, multi-layer routing & guard-ring overlay, existing OA layout reverse-import, DRC pre-checking, and Virtuoso OA generation with optional independent dual-agent review.",
   "interface": {
     "displayName": "Virtuoso Floorplan",
-    "shortDescription": "分层浏览原理图，协作摆放模拟器件与数字单元",
+    "shortDescription": "分层原理图联动布局、布线预览、反向导入与 Virtuoso 版图双审闭环",
     "category": "Productivity"
   }
 }
