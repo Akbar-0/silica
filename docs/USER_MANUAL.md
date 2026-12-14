@@ -46,7 +46,16 @@
 ### 0.2 准备 Virtuoso Bridge 与专用 Virtuoso 实例
 要让 AI 在线读取你的原理图、反向导入已有 layout 或回写受控 OA 版图，需先打通 Virtuoso 连接：
 
-1. **配置 Virtuoso Bridge**：安装并配置 [virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)（或你所在集群自建的 SSH/LSF 适配器模块，参见 [GUIDE.md](../plugins/virtuoso-floorplan/GUIDE.md)）。
+1. **下载并配置 Virtuoso Bridge**：在线模式默认依赖开源桥接工具 **[Arcadia-1/virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)**（[中文安装与配置文档](https://virtuoso-bridge.tokenzhang.com/guide/?lang=zh)），可直接一并克隆安装：
+   ```sh
+   git clone https://github.com/Arcadia-1/virtuoso-bridge-lite.git
+   cd virtuoso-bridge-lite
+   uv venv .venv && source .venv/bin/activate   # 或 python -m venv .venv
+   uv pip install -e .                          # 或 pip install -e .
+   virtuoso-bridge init user@host
+   virtuoso-bridge start
+   ```
+   如果你的集群采用 LSF/Slurm 等专用中继，也可按 [GUIDE.md](../plugins/virtuoso-floorplan/GUIDE.md) 接入自定义 Python 适配器模块。
 2. **启动一个给 AI 专用的 Virtuoso 实例**（强烈建议与你个人手动改图的 Virtuoso 窗口分开，防止误操作或文件锁冲突）。
 3. **记下该专用实例的 PID**：在那个 Virtuoso 的 CIW 命令行输入：
    ```lisp
