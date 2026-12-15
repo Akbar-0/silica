@@ -1,7 +1,8 @@
-"""Create and operate a portable Virtuoso Floorplan v1.2.0 workspace:
+"""Create and operate a portable Virtuoso Floorplan v1.3.0 workspace:
 built-in zero-port/zero-slot NFS mailbox CIW link (no third-party bridge required),
-copy-on-write replica, schematic capture/import, reverse-import OA layouts,
-audit routing/DRC with PDK metal rules, render PNGs, and abutment-calibrated OA blueprints.
+copy-on-write replica, real PDK PCell 1:1 bBox/terminal/plate calibration (calibrate-pcells),
+atomic profile rebuild (rebuild-profile), schematic capture/import, reverse-import OA layouts,
+recursive DRC + device-plate + open-net/floating-drop audit, render PNGs, and 1:1 OA blueprints.
 """
 import argparse
 from datetime import datetime
@@ -20,6 +21,7 @@ import build_model
 import extract
 import fp_link
 import oa_workflow
+import pcell_calibrate
 import render_layout
 import reverse_import
 import schematic_export
@@ -88,6 +90,15 @@ def publish(work, hierarchy, graphics, lib, top, profile, routing_seed=None):
             },
         }
         (dist / "signoff-config.json").write_text(json.dumps(signoff_cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        if profile.get("pcell_calibration"):
+            (dist / "pcell-calibration.json").write_text(json.dumps(profile["pcell_calibration"], indent=2, ensure_ascii=False), encoding="utf-8")
+        # Cache raw capture inputs so rebuild-profile & calibrate-pcells can refresh dist/ atomically without losing schematic!
+        cap_dir = stage / ".local" / "capture"
+        cap_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(hierarchy, cap_dir / "hierarchy.tsv")
+        shutil.copy2(graphics, cap_dir / "graphics.tsv")
+        (cap_dir / "profile.json").write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
+        (cap_dir / "meta.json").write_text(json.dumps({"lib": lib, "top": top}, indent=2, ensure_ascii=False), encoding="utf-8")
         stage.rename(work)
     finally:
         if stage.exists():
@@ -101,6 +112,150 @@ def publish(work, hierarchy, graphics, lib, top, profile, routing_seed=None):
         uncalibrated=unknown,
         missingSignoffRules=missing_signoff,
     ), ensure_ascii=False))
+
+
+def _load_js_var(path):
+    raw = path.read_text(encoding="utf-8-sig").strip()
+    return json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+
+
+def rebuild_workspace(work, profile=None, pcell_cal=None, hierarchy=None, graphics=None):
+    """Rebuild dist/design.js, schematic-data.js, signoff-config.json, pcell-calibration.json & web assets
+    atomically while preserving physical-plan / routing-plan and keeping revisions synchronized.
+    """
+    work = Path(work).resolve()
+    dist = work / "dist"
+    cap_dir = work / ".local" / "capture"
+    meta_file = cap_dir / "meta.json"
+    if meta_file.exists():
+        meta = json.loads(meta_file.read_text(encoding="utf-8-sig"))
+        lib, top = meta["lib"], meta["top"]
+    else:
+        old_design = _load_js_var(dist / "design.js")
+        lib, top = old_design["top"].split("/", 1)
+    h_file = Path(hierarchy) if hierarchy else (cap_dir / "hierarchy.tsv")
+    g_file = Path(graphics) if graphics else (cap_dir / "graphics.tsv")
+    if not h_file.exists() or not g_file.exists():
+        raise FileNotFoundError(f"Missing cached capture TSVs in {cap_dir}; pass --hierarchy and --graphics")
+    prof = dict(profile) if profile is not None else (
+        json.loads((cap_dir / "profile.json").read_text(encoding="utf-8-sig")) if (cap_dir / "profile.json").exists() else {}
+    )
+    if pcell_cal is not None:
+        prof["pcell_calibration"] = pcell_cal
+    elif "pcell_calibration" not in prof and (dist / "pcell-calibration.json").exists():
+        prof["pcell_calibration"] = json.loads((dist / "pcell-calibration.json").read_text(encoding="utf-8-sig"))
+
+    model = build_model.build(h_file, lib, top, prof)
+    sha = hashlib.sha256()
+    for content in [h_file.read_bytes(), g_file.read_bytes(), json.dumps(prof, sort_keys=True).encode()]:
+        sha.update(len(content).to_bytes(8, "big"))
+        sha.update(content)
+    model["revision"] = sha.hexdigest()[:24]
+
+    # Refresh static web UI assets (app.js, schematic.js, etc.) without touching dist/*.js data
+    for src in (PLUGIN / "web").iterdir():
+        if src.is_file():
+            shutil.copy2(src, dist / src.name)
+
+    schematic_export.build(model, g_file, dist)
+    script_data(dist / "design.js", "FLOORPLAN_DATA", model)
+
+    # Sync revision in existing plan JS files so browser & bridge never hit stale revision errors
+    for fname, varname in [
+        ("initial-plan.js", "INITIAL_FLOORPLAN"),
+        ("reviewed-placement.js", "REVIEWED_PLACEMENT"),
+        ("physical-plan.js", "PHYSICAL_PLAN"),
+        ("routing-plan.js", "ROUTING_PLAN"),
+    ]:
+        fpath = dist / fname
+        if fpath.exists():
+            obj = _load_js_var(fpath)
+            obj["revision"] = model["revision"]
+            script_data(fpath, varname, obj)
+
+    signoff_cfg = {
+        "signoff": prof.get("signoff", {}),
+        "metal_rules": prof.get("metal_rules", {}),
+        "devices": {
+            k: {fk: fv for fk, fv in v.items() if fk in ("abut_pitch_um", "res_margin_um", "seg_sp_um", "size_um", "unit_size_um")}
+            for k, v in prof.get("devices", {}).items()
+        },
+    }
+    (dist / "signoff-config.json").write_text(json.dumps(signoff_cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    if prof.get("pcell_calibration"):
+        (dist / "pcell-calibration.json").write_text(json.dumps(prof["pcell_calibration"], indent=2, ensure_ascii=False), encoding="utf-8")
+    cap_dir.mkdir(parents=True, exist_ok=True)
+    if h_file.resolve() != (cap_dir / "hierarchy.tsv").resolve():
+        shutil.copy2(h_file, cap_dir / "hierarchy.tsv")
+    if g_file.resolve() != (cap_dir / "graphics.tsv").resolve():
+        shutil.copy2(g_file, cap_dir / "graphics.tsv")
+    (cap_dir / "profile.json").write_text(json.dumps(prof, indent=2, ensure_ascii=False), encoding="utf-8")
+    (cap_dir / "meta.json").write_text(json.dumps({"lib": lib, "top": top}, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    cal_count = len((prof.get("pcell_calibration") or {}).get("variants", {}))
+    out = {
+        "workspace": str(work),
+        "top": model["top"],
+        "revision": model["revision"],
+        "calibratedVariants": cal_count,
+        "schematicSynced": True,
+    }
+    print(json.dumps(out, ensure_ascii=False))
+    return out
+
+
+def calibrate_pcells(args):
+    work = args.work.resolve()
+    dist = work / "dist"
+    design = _load_js_var(dist / "design.js")
+    prof = profile_at(args.profile) if args.profile else (
+        json.loads((work / ".local/capture/profile.json").read_text(encoding="utf-8-sig"))
+        if (work / ".local/capture/profile.json").exists() else {}
+    )
+    if args.from_tsv:
+        tsv_text = args.from_tsv.read_text(encoding="utf-8-sig")
+    else:
+        variants = pcell_calibrate.collect_unique_pcells(design, prof)
+        if not variants:
+            raise ValueError("No calibratable leaf PCells found in workspace design.js")
+        work_lib = args.work_lib or design["top"].split("/")[0]
+        remote_dir = PurePosixPath(args.remote_dir)
+        if not remote_dir.is_absolute() or ".." in remote_dir.parts:
+            raise ValueError("Choose an absolute remote directory on the Virtuoso host")
+        remote_tsv = str(remote_dir / f"pcell_cal_{uuid4().hex[:10]}.tsv")
+        skill = pcell_calibrate.make_calibration_skill(work_lib, variants, remote_tsv)
+        with _open_client(args) as client:
+            actual = client.handshake_virtuoso_pid()
+            if actual != args.pid:
+                raise ValueError(f"Selected CIW PID {actual!r} differs from requested PID {args.pid}")
+            res = client.execute_skill(skill, timeout=args.timeout)
+            if not res.ok:
+                raise RuntimeError("Virtuoso PCell calibration failed: " + str(res.errors))
+        if args.mount:
+            tsv_text = (args.mount / Path(remote_tsv).name).read_text(encoding="utf-8-sig")
+        else:
+            if not args.ssh or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", args.ssh):
+                raise ValueError("Specify --mount or a valid --ssh host alias to fetch calibration TSV")
+            ssh_cmd = ["ssh", "-T", "-o", "BatchMode=yes"]
+            if args.ssh_config:
+                ssh_cmd.extend(["-F", str(args.ssh_config)])
+            proc = subprocess.run([*ssh_cmd, args.ssh, "cat -- " + shlex.quote(remote_tsv)], capture_output=True, text=True, check=True, timeout=60)
+            tsv_text = proc.stdout
+
+    cal = pcell_calibrate.parse_calibration_tsv(tsv_text)
+    (dist / "pcell-calibration.json").write_text(json.dumps(cal, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(cal, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.apply:
+        rebuild_workspace(work, profile=prof, pcell_cal=cal, hierarchy=args.hierarchy, graphics=args.graphics)
+    else:
+        print(json.dumps({
+            "workspace": str(work),
+            "calibrationFile": str(dist / "pcell-calibration.json"),
+            "calibratedVariants": len(cal["variants"]),
+            "plateBlockages": sum(len(v["internalMetalBlockages"]) for v in cal["variants"].values()),
+        }, ensure_ascii=False))
 
 
 def names(directory):
@@ -288,6 +443,33 @@ def main():
     oa.add_argument("--snapshot", type=Path, help="live browser snapshot JSON (takes priority over workspace state)")
     oa.add_argument("--profile", type=Path, help="optional PDK profile JSON with signoff rulefiles & pitch calibration")
 
+    rb = sub.add_parser("rebuild-profile", help="rebuild design.js + schematic-data.js + plan revisions after profile or calibration changes")
+    rb.add_argument("--work", required=True, type=Path)
+    rb.add_argument("--profile", type=Path)
+    rb.add_argument("--hierarchy", type=Path, help="optional override if workspace predates capture cache")
+    rb.add_argument("--graphics", type=Path, help="optional override if workspace predates capture cache")
+
+    cp = sub.add_parser("calibrate-pcells", help="probe real PDK PCell bBox, terminals & internal metal plate blockages (1:1 web/OA sync)")
+    cp.add_argument("--work", required=True, type=Path)
+    cp.add_argument("--profile", type=Path)
+    cp.add_argument("--out", type=Path, help="optional extra path to save pcell-calibration.json")
+    cp.add_argument("--apply", action="store_true", help="immediately rebuild workspace dist/ with 1:1 calibrated PCell sizes")
+    cp.add_argument("--hierarchy", type=Path)
+    cp.add_argument("--graphics", type=Path)
+    cp.add_argument("--from-tsv", type=Path, help="parse a pre-exported calibration TSV offline")
+    cp.add_argument("--work-lib", help="scratch library for temporary PCell probe (defaults to top library)")
+    cp.add_argument("--remote-dir", help="remote POSIX directory for temporary TSV output")
+    cp.add_argument("--pid", type=int, help="target CIW PID")
+    cp.add_argument("--timeout", type=float, default=120.0)
+    cp_tr = cp.add_mutually_exclusive_group()
+    cp_tr.add_argument("--mailbox", help="built-in zero-port CIW mailbox root directory")
+    cp_tr.add_argument("--connection", help="optional virtuoso-bridge-lite profile")
+    cp_tr.add_argument("--adapter", help="site-provided Python module:factory")
+    cp.add_argument("--mailbox-mount", type=Path)
+    cp.add_argument("--mount", type=Path)
+    cp.add_argument("--ssh")
+    cp.add_argument("--ssh-config", type=Path)
+
     args = parser.parse_args()
     if args.mode == "demo":
         demo_dir = PLUGIN / "examples/demo"
@@ -327,7 +509,7 @@ def main():
                 sys.exit(1)
         return
     if args.mode == "eval-skill":
-        code = args.code if args.code is not None else args.file.read_text(encoding="utf-8")
+        code = args.code if args.code is not None else args.file.read_text(encoding="utf-8-sig")
         with _open_client(args) as client:
             actual = client.handshake_virtuoso_pid()
             if actual != args.pid:
@@ -388,6 +570,13 @@ def main():
             "missingSignoffRules": bp["missingSignoffRules"],
             "independentReview": bp["independentReview"]["enabled"],
         }, ensure_ascii=False))
+        return
+    if args.mode == "rebuild-profile":
+        prof = profile_at(args.profile) if args.profile else None
+        rebuild_workspace(args.work, profile=prof, hierarchy=args.hierarchy, graphics=args.graphics)
+        return
+    if args.mode == "calibrate-pcells":
+        calibrate_pcells(args)
         return
 
     profile = profile_at(args.profile)

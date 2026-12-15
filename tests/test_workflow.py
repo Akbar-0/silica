@@ -335,6 +335,124 @@ class Workflow(unittest.TestCase):
             stop_ev.set()
             t.join(timeout=2.0)
 
+    def test_v1_3_pcell_calibration_plate_shorts_opens_and_rebuild(self):
+        import pcell_calibrate
+
+        # 1. Build a small capacitor-bank schematic & publish workspace with estimated 11x11 cap size
+        h = self.root / "cal_h.tsv"
+        g = self.root / "cal_g.tsv"
+        h.write_text(
+            "CELL\tdemo\tcap_top\tnil\n"
+            "PIN\tINP\nPIN\tOUTP\n"
+            "INST\tC0\tpdk\tmimcap_demo\n"
+            "PAR\tw\t\"10u\"\nPAR\tl\t\"10u\"\nPAR\tm\t\"2\"\n"
+            "NET\tPLUS\tOUTP\nNET\tMINUS\tINP\n",
+            encoding="utf-8",
+        )
+        g.write_text(
+            'CELL\t("demo" "cap_top" ((0 0) (10 10)))\n'
+            'SYM\t(1 ((0 0) (2 2)) 0)\n'
+            'S\t("rect" "device" "drawing" ((0 0) (2 2)))\n'
+            'INST\t("C0" "pdk" "mimcap_demo" 1 ((2 2) "R0" 1) ((2 2) (4 4)))\n'
+            'PINS\t("C0" (("PLUS" "OUTP") ("MINUS" "INP")))\n',
+            encoding="utf-8",
+        )
+        prof = {
+            "devices": {
+                "pdk/mimcap_demo": {"kind": "cap", "split_units": True, "size_um": [11.0, 11.0]},
+            },
+            "signoff": {"drc_rules": "demo/drc.rules", "lvs_rules": "demo/lvs.rules"},
+        }
+        floorplan.publish(self.work, h, g, "demo", "cap_top", prof)
+
+        # 2. Verify collect_unique_pcells & SKILL generator (zero-artifact unwindProtect)
+        design_before = fp_lib.load_design(self.work)
+        variants = pcell_calibrate.collect_unique_pcells(design_before, prof)
+        self.assertEqual(len(variants), 1)
+        self.assertEqual(variants[0]["sig"], "pdk/mimcap_demo|w=10u,l=10u")
+        sk = pcell_calibrate.make_calibration_skill("demo", variants, "/tmp/cal.tsv")
+        self.assertIn("unwindProtect", sk)
+        self.assertIn("ddDeleteObj", sk)
+
+        # 3. Apply calibrated real PCell TSV (real 14.8 x 14.8 um bBox, M6=PLUS plate & M5=MINUS plate)
+        cal_tsv = self.root / "cal.tsv"
+        cal_tsv.write_text(
+            "PCELL\tpdk/mimcap_demo|w=10u,l=10u\tcap\t-2.4000\t-2.4000\t12.4000\t12.4000\n"
+            "TERM\tpdk/mimcap_demo|w=10u,l=10u\tPLUS\tMETAL6\t0.0000\t0.0000\t10.0000\t10.0000\n"
+            "TERM\tpdk/mimcap_demo|w=10u,l=10u\tMINUS\tMETAL5\t-0.4000\t-0.4000\t10.4000\t10.4000\n",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [sys.executable, str(PLUGIN / "scripts/floorplan.py"), "calibrate-pcells",
+             "--work", str(self.work), "--from-tsv", str(cal_tsv), "--apply"],
+            check=True, capture_output=True, text=True,
+        )
+        design_after = fp_lib.load_design(self.work)
+        sch_after = fp_lib.load_js_object(self.work / "dist/schematic-data.js")
+        # 1:1 calibrated size & schematic revision synchronized!
+        self.assertEqual(design_after["cells"]["demo/cap_top"]["items"][0]["unitArray"]["unitSize"], [14.8, 14.8])
+        self.assertEqual(design_after["revision"], sch_after["revision"])
+
+        # 4. Place C0@1 at (0,0) and C0@2 at (16,0); test device-plate short catching vs same-net bridge!
+        fp_lib.save_js_object(self.work / "dist/physical-plan.js", "PHYSICAL_PLAN", {
+            "revision": design_after["revision"],
+            "edition": "cal-test",
+            "masters": {"demo/cap_top": {"C0@1": [0.0, 0.0, 0], "C0@2": [16.0, 0.0, 0]}},
+            "notes": {},
+        })
+
+        # 4a. Foreign-net M5 (OUTP) crossing over C0@1's M5 MINUS plate (INP) MUST fail with device_plate_short!
+        fp_lib.save_js_object(self.work / "dist/routing-plan.js", "ROUTING_PLAN", {
+            "revision": design_after["revision"],
+            "edition": "bad-plate",
+            "masters": {
+                "demo/cap_top": {
+                    "guardRings": [],
+                    "wires": [["M5", "OUTP", 2.0, 7.4, 24.0, 7.4, 1.0, "bad_m5_over_minus"]],
+                    "vias": [],
+                    "ports": [{"name": "OUTP", "net": "OUTP", "layer": "M5", "x": 2.0, "y": 7.4}],
+                }
+            },
+        })
+        proc_bad = subprocess.run(["node", str(PLUGIN / "scripts/check_routing.js"), str(self.work)], capture_output=True, text=True)
+        self.assertNotEqual(proc_bad.returncode, 0)
+        bad_audit = json.loads(proc_bad.stdout)
+        self.assertGreater(bad_audit["counts"]["devicePlateShort"], 0)
+
+        # 4b. Clean routing: same-net M5 (INP) bridging MINUS plates + same-net M6 (OUTP) bridging PLUS plates -> 0 violations!
+        fp_lib.save_js_object(self.work / "dist/routing-plan.js", "ROUTING_PLAN", {
+            "revision": design_after["revision"],
+            "edition": "clean-plate",
+            "masters": {
+                "demo/cap_top": {
+                    "guardRings": [],
+                    "wires": [
+                        ["M5", "INP", 7.4, 7.4, 23.4, 7.4, 2.0, "cap_minus_m5"],
+                        ["M6", "OUTP", 7.4, 7.4, 23.4, 7.4, 2.0, "cap_plus_m6"],
+                    ],
+                    "vias": [],
+                    "ports": [
+                        {"name": "INP", "net": "INP", "layer": "M5", "x": 7.4, "y": 7.4},
+                        {"name": "OUTP", "net": "OUTP", "layer": "M6", "x": 23.4, "y": 7.4},
+                    ],
+                }
+            },
+        })
+        proc_ok = subprocess.run(["node", str(PLUGIN / "scripts/check_routing.js"), str(self.work)], capture_output=True, text=True, check=True)
+        ok_audit = json.loads(proc_ok.stdout)
+        self.assertTrue(ok_audit["ok"])
+        self.assertEqual(ok_audit["devicePlates"], 4)
+        self.assertEqual(ok_audit["totalViolations"], 0)
+
+        # 5. Export oa-blueprint and verify strict 1:1 calibrationAudit & exact oaTerminals!
+        bp_out = self.root / "bp_cal.json"
+        bp = oa_workflow.export_oa_blueprint(self.work, "demo/cap_top", bp_out, agent_tag="test")
+        self.assertEqual(bp["schema"], "oa-blueprint-v1.3")
+        self.assertTrue(bp["calibrationAudit"]["isStrictOneToOne"])
+        self.assertEqual(bp["calibrationAudit"]["maxSizeMismatchUm"], 0.0)
+        self.assertIn("PLUS", bp["blocks"][0]["oaTerminals"])
+        self.assertEqual(bp["blocks"][0]["oaTerminals"]["PLUS"][0]["layer"], "METAL6")
+
 
 if __name__ == "__main__":
     unittest.main()

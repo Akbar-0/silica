@@ -142,8 +142,46 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
   const vias = [];
   flattenRouting(model, routingPlan, rootNode, 0, 0, 0, null, "", metals, vias);
 
+  // Inject calibrated device-internal metal plate blockages (e.g. MIM capacitor M5 bottom / M6 top plates)
+  const calFile = path.join(dist, "pcell-calibration.json");
+  const pcellCal = fs.existsSync(calFile) ? JSON.parse(fs.readFileSync(calFile, "utf8").replace(/^\uFEFF/, "")) : null;
+  const calVariants = pcellCal?.variants || {};
+  let devicePlateCount = 0;
+  for (const child of rootNode.children || []) {
+    const calKey = child.spec?.pcellCal;
+    const cal = calKey && calVariants[calKey];
+    if (!cal || !cal.internalMetalBlockages?.length) continue;
+    const cw = child.w, ch = child.h;
+    const [rw, rh] = cal.realSize || [cw, ch];
+    for (const blk of cal.internalMetalBlockages) {
+      if (!blk.layer || !blk.webLocalBox) continue;
+      const [bx0, by0, bx1, by1] = blk.webLocalBox;
+      // Rotate local box within [0..rw, 0..rh] into child's oriented frame and shift by (child.x, child.y)
+      const pts = [[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]].map(([px, py]) => {
+        const [rx, ry] = transformPoint(px - rw / 2, py - rh / 2, child.orientation || 0);
+        return [rx + child.x + cw / 2, ry + child.y + ch / 2];
+      });
+      const rect = [
+        Math.min(...pts.map(p => p[0])),
+        Math.min(...pts.map(p => p[1])),
+        Math.max(...pts.map(p => p[0])),
+        Math.max(...pts.map(p => p[1])),
+      ];
+      const net = (blk.terminal && child.spec?.nets?.[blk.terminal]) || `${child.id}/${blk.terminal || blk.layer}`;
+      metals.push({
+        layer: blk.layer,
+        net,
+        rect,
+        width: Math.min(rect[2] - rect[0], rect[3] - rect[1]),
+        role: "device_plate",
+        source: child.id
+      });
+      devicePlateCount++;
+    }
+  }
+
   const violations = [];
-  const counts = { width: 0, short: 0, spacing: 0, viaSpacing: 0, crossHierarchyShort: 0 };
+  const counts = { width: 0, short: 0, spacing: 0, viaSpacing: 0, crossHierarchyShort: 0, devicePlateShort: 0, openNet: 0, floatingDrop: 0, importedInternal: 0 };
 
   // 1. Minimum metal width
   for (const m of metals) {
@@ -173,12 +211,17 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
         if (a.net === b.net) continue;
         const g = boxGap(a.rect, b.rect);
         if (g < -tol) {
+          const isImportedInternal = a.source === b.source && (a.net.endsWith("/IMPORTED") || b.net.endsWith("/IMPORTED"));
+          if (isImportedInternal) { counts.importedInternal++; continue; }
           counts.short++;
-          if (a.source !== b.source) counts.crossHierarchyShort++;
+          if (a.role === "device_plate" || b.role === "device_plate") counts.devicePlateShort++;
+          else if (a.source !== b.source) counts.crossHierarchyShort++;
           if (violations.length < 100) {
-            violations.push({ type: "short", layer, netA: a.net, netB: b.net, srcA: a.source, srcB: b.source, overlap: Math.round(-g * 1000) / 1000 });
+            violations.push({ type: (a.role === "device_plate" || b.role === "device_plate") ? "device_plate_short" : "short", layer, netA: a.net, netB: b.net, srcA: a.source, srcB: b.source, overlap: Math.round(-g * 1000) / 1000 });
           }
         } else if (g + tol < minS) {
+          const isImportedInternal = a.source === b.source && (a.net.endsWith("/IMPORTED") || b.net.endsWith("/IMPORTED"));
+          if (isImportedInternal) { counts.importedInternal++; continue; }
           counts.spacing++;
           if (violations.length < 100) {
             violations.push({ type: "spacing", layer, netA: a.net, netB: b.net, srcA: a.source, srcB: b.source, gap: Math.round(g * 1000) / 1000, minSpacing: minS });
@@ -209,6 +252,8 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
         const rb = [b.x - sb / 2, b.y - sb / 2, b.x + sb / 2, b.y + sb / 2];
         const g = boxGap(ra, rb);
         if (g + tol < minS) {
+          const isImportedInternal = a.source === b.source && (a.net.endsWith("/IMPORTED") || b.net.endsWith("/IMPORTED"));
+          if (isImportedInternal) { counts.importedInternal++; continue; }
           counts.viaSpacing++;
           if (violations.length < 100) {
             violations.push({ type: "via_spacing", vtype, netA: a.net, netB: b.net, srcA: a.source, srcB: b.source, gap: Math.round(g * 1000) / 1000, minSpacing: minS });
@@ -218,12 +263,141 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
     }
   }
 
-  const totalViolations = counts.width + counts.short + counts.spacing + counts.viaSpacing;
+  // 4. Top-level net connectivity (open islands & floating wire drops)
+  const topRt = routingPlan?.masters?.[rootNode.master];
+  if (topRt && (topRt.wires || []).length) {
+    const netWires = new Map();
+    const netVias = new Map();
+    const netPorts = new Map();
+    const netBoxes = new Map();
+    for (const child of rootNode.children || []) {
+      if (child.w <= 0 || child.h <= 0) continue;
+      const box = [child.x, child.y, child.x + child.w, child.y + child.h];
+      for (const n of Object.values(child.spec?.nets || {})) {
+        if (!n) continue;
+        if (!netBoxes.has(n)) netBoxes.set(n, []);
+        netBoxes.get(n).push(box);
+      }
+    }
+    for (const gr of topRt.guardRings || []) {
+      if (!gr.net || !gr.outer) continue;
+      if (!netBoxes.has(gr.net)) netBoxes.set(gr.net, []);
+      netBoxes.get(gr.net).push(gr.outer);
+    }
+    for (const p of topRt.ports || []) {
+      if (!p.net) continue;
+      if (!netPorts.has(p.net)) netPorts.set(p.net, []);
+      netPorts.get(p.net).push([p.x, p.y]);
+    }
+    for (const seg of topRt.wires || []) {
+      const [layer, net, x0, y0, x1, y1, width, role = "sig"] = seg;
+      if (!net || net === "IMPORTED") continue;
+      const hw = width * 0.5;
+      const rect = [Math.min(x0, x1) - hw, Math.min(y0, y1) - hw, Math.max(x0, x1) + hw, Math.max(y0, y1) + hw];
+      if (!netWires.has(net)) netWires.set(net, []);
+      netWires.get(net).push({ layer, x0, y0, x1, y1, width, role, rect });
+    }
+    for (const v of topRt.vias || []) {
+      const [vtype, net, vx, vy, vszRaw] = v;
+      if (!net || net === "IMPORTED") continue;
+      const m = /^VIA(\d+)(\d+)$/i.exec(String(vtype || ""));
+      const layers = m ? [`M${m[1]}`, `M${m[2]}`] : [];
+      if (!netVias.has(net)) netVias.set(net, []);
+      netVias.get(net).push({ vtype, x: vx, y: vy, size: Number.isFinite(vszRaw) ? vszRaw : 0.36, layers });
+    }
+    const POWER_NETS = new Set(["VDD", "GND", "VSS", "AVDD", "AVSS", "DVDD", "DVSS"]);
+    for (const [net, wlist] of netWires.entries()) {
+      const vlist = netVias.get(net) || [];
+      const plist = netPorts.get(net) || [];
+      const blist = netBoxes.get(net) || [];
+      // Union-find across wire segments
+      const parent = wlist.map((_, i) => i);
+      const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+      const unite = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[ra] = rb; };
+      for (let i = 0; i < wlist.length; i++) {
+        for (let j = i + 1; j < wlist.length; j++) {
+          if (wlist[i].layer === wlist[j].layer && boxGap(wlist[i].rect, wlist[j].rect) <= tol + 1e-3) {
+            unite(i, j);
+          }
+        }
+      }
+      for (const v of vlist) {
+        if (!v.layers.length) continue;
+        const touching = [];
+        for (let i = 0; i < wlist.length; i++) {
+          const w = wlist[i];
+          if (!v.layers.includes(w.layer)) continue;
+          const pad = v.size * 0.5 + tol + 0.05;
+          if (v.x >= w.rect[0] - pad && v.x <= w.rect[2] + pad && v.y >= w.rect[1] - pad && v.y <= w.rect[3] + pad) {
+            touching.push(i);
+          }
+        }
+        for (let k = 1; k < touching.length; k++) unite(touching[0], touching[k]);
+      }
+      // Stacked vias of the same net at the same (x,y) sharing an intermediate metal layer connect their touching wires
+      for (let a = 0; a < vlist.length; a++) {
+        for (let b = a + 1; b < vlist.length; b++) {
+          const va = vlist[a], vb = vlist[b];
+          if (Math.hypot(va.x - vb.x, va.y - vb.y) > Math.max(va.size, vb.size) * 0.5 + 0.15) continue;
+          if (!va.layers.some(l => vb.layers.includes(l))) continue;
+          const touchAll = [];
+          for (const v of [va, vb]) {
+            const pad = v.size * 0.5 + tol + 0.05;
+            for (let i = 0; i < wlist.length; i++) {
+              const w = wlist[i];
+              if (v.layers.includes(w.layer) && v.x >= w.rect[0] - pad && v.x <= w.rect[2] + pad && v.y >= w.rect[1] - pad && v.y <= w.rect[3] + pad) {
+                touchAll.push(i);
+              }
+            }
+          }
+          for (let k = 1; k < touchAll.length; k++) unite(touchAll[0], touchAll[k]);
+        }
+      }
+      const roots = new Set(wlist.map((_, i) => find(i)));
+      if (roots.size > 1 && !POWER_NETS.has(net)) {
+        counts.openNet++;
+        if (violations.length < 100) {
+          violations.push({ type: "open_net", net, islands: roots.size, wireCount: wlist.length });
+        }
+      }
+      if (POWER_NETS.has(net)) continue;
+      const subMetals = metals.filter(m => m.source !== rootNode.id && m.net === net);
+      const topBounds = model.localBox(rootNode);
+      for (let i = 0; i < wlist.length; i++) {
+        const w = wlist[i];
+        const eps = [[w.x0, w.y0], [w.x1, w.y1]];
+        for (const [ex, ey] of eps) {
+          const atVia = vlist.some(v => v.layers.includes(w.layer) && Math.hypot(v.x - ex, v.y - ey) <= Math.max(w.width, v.size) * 0.75 + 0.15);
+          if (atVia) continue;
+          const atPort = plist.some(([px, py]) => Math.hypot(px - ex, py - ey) <= w.width * 0.75 + 0.25);
+          if (atPort) continue;
+          const atPeer = wlist.some((o, j) => j !== i && o.layer === w.layer &&
+            ex >= o.rect[0] - 0.12 && ex <= o.rect[2] + 0.12 && ey >= o.rect[1] - 0.12 && ey <= o.rect[3] + 0.12);
+          if (atPeer) continue;
+          const atSub = subMetals.some(m => m.layer === w.layer &&
+            ex >= m.rect[0] - 0.3 && ex <= m.rect[2] + 0.3 && ey >= m.rect[1] - 0.3 && ey <= m.rect[3] + 0.3);
+          if (atSub) continue;
+          const atBoundary = ex < topBounds.x || ex > topBounds.x + topBounds.w || ey < topBounds.y || ey > topBounds.y + topBounds.h;
+          if (atBoundary && (w.role || "").includes("dig")) continue;
+          const inBlock = blist.some(([bx0, by0, bx1, by1]) => ex >= bx0 - 0.8 && ex <= bx1 + 0.8 && ey >= by0 - 0.8 && ey <= by1 + 0.8);
+          if (!inBlock) {
+            counts.floatingDrop++;
+            if (violations.length < 100) {
+              violations.push({ type: "floating_drop", layer: w.layer, net, x: ex, y: ey });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const totalViolations = counts.width + counts.short + counts.spacing + counts.viaSpacing + counts.openNet + counts.floatingDrop;
   return {
     ok: totalViolations === 0,
     root: rootNode.master,
     routedMasters: Object.keys(routingPlan.masters || {}).length,
     flattenedMetals: metals.length,
+    devicePlates: devicePlateCount,
     flattenedVias: vias.length,
     counts,
     totalViolations,

@@ -35,7 +35,14 @@ def tile(w, h, count):
     return w*cols, h*math.ceil(count/cols)
 
 
-def leaf(i, rule):
+def _fmt_um(v):
+    if v < 1.0:
+        return f"{round(v * 1000):.0f}n"
+    return f"{float(v):.4f}".rstrip("0").rstrip(".") + "u"
+
+
+def leaf(i, rule, cal_variants=None):
+    cal_variants = cal_variants or {}
     p=i.pop("params")
     cell=i["master"].split("/")[1].lower()
     for key, alias in rule.get("parameters",{}).items():
@@ -75,18 +82,41 @@ def leaf(i, rule):
             length=value(p,"l")*scale
             width=(value(p,"wf") if p.get("wf") else value(p,"w")/nf)*scale
             if min(length,width)<=0:raise ValueError("nonpositive W/L")
-            unit=rule.get("unit_size_um",[length+.96,width+.8])
+            sig=f"{i['master']}|w={_fmt_um(width)},l={_fmt_um(length)},nf=1"
+            cal=cal_variants.get(sig)
+            if cal and cal.get("realSize"):
+                unit=[round(float(cal["realSize"][0]),4),round(float(cal["realSize"][1]),4)]
+                i["pcellCal"]=sig
+                note=f"单指 W/L {width:g}/{length:g} µm · {nf} 指 × {m} 倍 · 实测 PCell 1:1 ({unit[0]:g}×{unit[1]:g} µm)"
+            else:
+                unit=rule.get("unit_size_um",[length+.96,width+.8])
+                note=f"单指 W/L {width:g}/{length:g} µm · {nf} 指 × {m} 倍 · 外框估算"
             i["mos"]=dict(fingers=nf,copies=m,length=length,fingerWidth=width,unitSize=unit)
             w,h=tile(unit[0]*nf,unit[1],m)
-            note=f"单指 W/L {width:g}/{length:g} µm · {nf} 指 × {m} 倍 · 外框估算"
         elif "size_um" in rule:
-            uw,uh=rule["size_um"]
+            scale=rule.get("length_scale_um",1e6)
+            sig=f"{i['master']}|unit"
+            if kind=="cap":
+                try:
+                    cw,cl=value(p,"w")*scale,value(p,"l")*scale
+                    i["capGeom"]=dict(w=round(cw,4),l=round(cl,4))
+                    sig=f"{i['master']}|w={_fmt_um(cw)},l={_fmt_um(cl)}"
+                except ValueError:
+                    pass
+            cal=cal_variants.get(sig) or cal_variants.get(f"{i['master']}|unit")
+            if cal and cal.get("realSize"):
+                uw,uh=round(float(cal["realSize"][0]),4),round(float(cal["realSize"][1]),4)
+                i["pcellCal"]=sig if sig in cal_variants else f"{i['master']}|unit"
+                src_note="实测 PCell 1:1"
+            else:
+                uw,uh=rule["size_um"]
+                src_note="工艺配置"
             if rule.get("split_units") and m>1:
                 i["unitArray"]=dict(count=m,unitSize=[uw,uh],label=f"{uw:g}×{uh:g} µm")
                 w,h=tile(uw,uh,m)
-                note=f"工艺配置多单元阵列 · {m} 单元 × {uw:g}×{uh:g} µm"
+                note=f"{src_note}多单元阵列 · {m} 单元 × {uw:g}×{uh:g} µm"
             else:
-                w,h=uw,uh;note="工艺配置提供的实例外框"
+                w,h=uw,uh;note=f"{src_note}实例外框 ({uw:g}×{uh:g} µm)"
         elif kind in {"res","cap"}:
             scale=rule.get("length_scale_um",1e6)
             w,h=value(p,"w")*scale,value(p,"l")*scale
@@ -97,17 +127,33 @@ def leaf(i, rule):
                 default_sp=rule.get("seg_sp_um",.25)/scale
                 gap=value(p,"segSp",default=default_sp)*scale
                 lm,wm=rule.get("res_margin_um",[1.2,.6])
-                uw,uh=h+lm,series*w+(series-1)*gap+wm
                 i["resGeom"]=dict(w=round(w,4),l=round(h,4),series=int(series),parallel=int(par),segSp=round(gap,4),margins=[lm,wm])
+                sig=f"{i['master']}|w={_fmt_um(w)},l={_fmt_um(h)},s={int(series)},sp={_fmt_um(gap)}"
+                cal=cal_variants.get(sig)
+                if cal and cal.get("realSize"):
+                    uw,uh=round(float(cal["realSize"][0]),4),round(float(cal["realSize"][1]),4)
+                    i["pcellCal"]=sig
+                    note=f"实测 PCell 1:1 电阻 ({uw:g}×{uh:g} µm)"
+                else:
+                    uw,uh=h+lm,series*w+(series-1)*gap+wm
+                    note="原理图几何与经验引出余量估算"
                 if rule.get("split_units") and m*int(par)>1:
                     i["unitArray"]=dict(count=m*int(par),unitSize=[round(uw,4),round(uh,4)],label="分段电阻单元")
                 w,h=tile(uw,uh,m*int(par))
             else:
-                uw,uh=w+1,h+1
+                i["capGeom"]=dict(w=round(w,4),l=round(h,4))
+                sig=f"{i['master']}|w={_fmt_um(w)},l={_fmt_um(h)}"
+                cal=cal_variants.get(sig)
+                if cal and cal.get("realSize"):
+                    uw,uh=round(float(cal["realSize"][0]),4),round(float(cal["realSize"][1]),4)
+                    i["pcellCal"]=sig
+                    note=f"实测 PCell 1:1 电容 ({uw:g}×{uh:g} µm)"
+                else:
+                    uw,uh=w+1,h+1
+                    note="原理图几何与经验引出余量估算"
                 if rule.get("split_units") and m>1:
                     i["unitArray"]=dict(count=m,unitSize=[round(uw,4),round(uh,4)],label="单位电容")
                 w,h=tile(uw,uh,m)
-            note="原理图几何与经验引出余量估算"
         elif kind in {"idealC","idealR"}:
             w=h=math.sqrt(value(p,"c")*1e15*m/2 if kind=="idealC" else value(p,"r")*m/1000)
             note="理想元件等面积估算，2 fF/µm² 或 1 kΩ/□"
@@ -194,7 +240,7 @@ def build(source, lib, top, profile):
             else:
                 if i["master"].split("/")[0] in std:
                     raise ValueError("No measured layout for standard cell "+i["master"])
-                i = leaf(i,profile.get("devices",{}).get(i["master"],{}))
+                i = leaf(i,profile.get("devices",{}).get(i["master"],{}),profile.get("pcell_calibration",{}).get("variants",{}))
             items.extend(expand(i))
         if len(items) != len({i["name"] for i in items}):
             raise ValueError("Duplicate instance")

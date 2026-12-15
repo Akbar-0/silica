@@ -1,4 +1,4 @@
-# Virtuoso Floorplan `v1.2.0`
+# Virtuoso Floorplan `v1.3.0`
 
 一个**开箱即用、零第三方桥接依赖**的模拟与混合信号 IC **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。内置**零端口、零 LSF/Slurm 额外计算槽位**的原生 Virtuoso CIW 邮箱通道（`fp_link`），在目标 CIW 执行一行 `load(...)` 即可连通。选定 Cadence Virtuoso 中的目标 `lib/TOP` 后，**默认先在同库创建受控工作副本（原件严格只读）**，再生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
 
@@ -8,12 +8,15 @@
 3. **反向导入版图** — 从已有 OA `layout` 只读提取真实金属、过孔、端口与护环回填工作台；
 4. **生成 Virtuoso 版图** — 按原件只读保护原则导出 OA 蓝图、生成受控副本并串联 Calibre 签核；下方支持勾选 **「独立 Agent 复核网页与实版」**，自动启用生成前（Round-1 网页版图）+ 生成后（Round-2 实片与签核报告）的双审闭环。
 
-![Virtuoso Floorplan v1.2.0：原理图联动、Guard Ring 与多层走线叠加、图层过滤及四项协作开关](docs/demo.png)
+![Virtuoso Floorplan v1.3.0：原理图联动、Guard Ring 与多层走线叠加、图层过滤及四项协作开关](docs/demo.png)
 
 > **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从内置 CIW 通道一行 `load(...)` 连通、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
 
-## v1.2.0 核心能力与改版亮点
+## v1.3.0 核心能力与改版亮点
 
+- **1:1 真实 PDK PCell 标定（`floorplan.py calibrate-pcells --apply`）**：建台后直接在 Virtuoso 临时内存 cell 中探查所有唯一叶器件 PCell 的**真实 `bBox`、真实 `terminals` 金属层/端口框及内部金属极板阻挡层**（如 MIM 电容的 `M5` 底板与 `M6` 顶板），自动清理临时 cell（`0` 残留、`0 .cdslck`）并写入 `dist/pcell-calibration.json`，让网页画布与 Virtuoso OA **严格 1:1 等尺寸**，从源头彻底根治「网页与实片尺寸脱节、搬到 Virtuoso 走线全歪」的问题。
+- **器件内部极板短路 + 断网/悬空端点强校验（`check_routing.js`）**：升级递归校验器，除原有线宽/间距/过孔/跨层次短路检查外，新增 ① **器件内部金属极板短路拦截（`device_plate_short`）**（自动拦住异网 `M5`/`M6` 横穿 MIM 电容极板）；② **并查集同网连通性检查（`openNet`）**；③ **悬空端点检查（`floatingDrop`）**；并将反向导入 GDS 内部自带的 `IMPORTED` 多边形提示独立分类，不掩盖顶层真实违例。
+- **原子配置重建与前端渲染升级（`rebuild-profile` + `web/app.js` + `web/schematic.js`）**：中途修改 `profile.json`（如开启 `split_units` 或写入 PCell 标定）时一键 `floorplan.py rebuild-profile` 同步重建 `design.js`、`schematic-data.js` 与所有修订号，彻底根治原理图消失与 `bridge.py` 缓存过期报 HTTP 400；`app.js` 升级 `GUARD_NW`/`GUARD_NWELL`/`GUARD_ISO`/`GUARD_PSUB` 分色渲染、端口标签自动避障错排与缩放分级显示；`reverse_import.py` 修复 SKILL 多余括号；`eval-skill --file` 兼容 Windows UTF-8 BOM。
 - **内置零依赖 / 零端口 / 零调度槽位 CIW 通道（`fp_link`）**：不再强制安装任何第三方桥接仓库！基于 Cadence 公开标准 SKILL API（`ipcGetPid` / `ipcBeginProcess` / `errsetstring`）与 POSIX `/bin/sh` 实现私有目录（`0700`）原子邮箱通信——**无需开放 TCP 端口、无需 SSH 隧道、在 LSF/Slurm 集群下占用 0 个额外计算槽位**（满槽照常连通），且天然兼容 `csh`/`tcsh`/`bash` 登录 shell 与无 Python 的计算节点。仍向下兼容 `--connection`（`virtuoso-bridge-lite`）和自定义 `--adapter`。
 
 - **开局即建受控工作副本（全程同副本、不切端口）**：`floorplan.py capture --create-replica`（或 `prepare-replica`）在选定 `TOP` 时即告知用户并在同库克隆 `<TOP>_<agent>` 副本（原件严格只读），后续补 dummy、改原理图、布线与生成 OA 都在同一副本与同一网页端口连贯完成。

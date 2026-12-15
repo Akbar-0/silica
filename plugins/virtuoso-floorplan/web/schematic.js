@@ -35,7 +35,8 @@ globalThis.SchematicView=function({svg,atlas,revision,onPick,onEnter,onTrace}) {
 
   function sync(layer,chosen,primary,trace) {
     if(current!==layer) {
-      current=layer;drawing=atlas?.revision===revision && atlas.cells[layer.master];
+      current=layer;
+      drawing=(atlas?.revision===revision ? atlas.cells?.[layer.master] : atlas?.cells?.[layer.master]) || null;
       svg.replaceChildren();targets=[];active=[];wires=[];activeWires=[];selectedKey=null;lastClick=null;down=null;
       for(const id of ["schFit","schPlus","schMinus"])$(id).disabled=!drawing;
       if(drawing) {

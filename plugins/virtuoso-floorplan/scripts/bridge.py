@@ -56,11 +56,20 @@ def detect_agent_name(explicit=None):
     return "AI"
 
 
-@lru_cache(maxsize=1)
-def active_design():
-    script = (HERE / "dist/design.js").read_text(encoding="utf-8").strip()
+@lru_cache(maxsize=4)
+def _load_design_meta(path_str, mtime_ns, size):
+    script = Path(path_str).read_text(encoding="utf-8").strip()
     model = json.loads(script.removeprefix("globalThis.FLOORPLAN_DATA = ").removesuffix(";"))
     return model["top"].split("/")[-1], model["revision"]
+
+
+def active_design():
+    p = HERE / "dist/design.js"
+    st = p.stat()
+    return _load_design_meta(str(p), st.st_mtime_ns, st.st_size)
+
+
+active_design.cache_clear = _load_design_meta.cache_clear
 
 
 def read_routing_plan():

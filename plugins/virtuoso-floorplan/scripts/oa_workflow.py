@@ -258,10 +258,44 @@ def export_oa_blueprint(
     def x_to_oa(x_web: float) -> float:
         return round(x_web - ox, 4)
 
+    cal_file = work_dir / "dist" / "pcell-calibration.json"
+    cal_variants = (json.loads(cal_file.read_text(encoding="utf-8-sig")).get("variants", {}) if cal_file.exists() else {})
+
+    def _transform_oa_local_box(lbox, rw, rh, orient, oa_bb):
+        # Transform local OA Y-up box [0..rw, 0..rh] into placed oaBbox according to web orientation index 0..7
+        cx_l, cy_l = rw / 2.0, rh / 2.0
+        ocx, ocy = 0.5 * (oa_bb[0] + oa_bb[2]), 0.5 * (oa_bb[1] + oa_bb[3])
+        pts = []
+        for px, py in ((lbox[0], lbox[1]), (lbox[2], lbox[1]), (lbox[2], lbox[3]), (lbox[0], lbox[3])):
+            dx = -(px - cx_l) if orient >= 4 else (px - cx_l)
+            dy = py - cy_l
+            r = orient % 4
+            # Note: web clockwise 90 deg == OA Y-up counter-clockwise -90 deg
+            if r == 1:
+                rx, ry = dy, -dx
+            elif r == 2:
+                rx, ry = -dx, -dy
+            elif r == 3:
+                rx, ry = -dy, dx
+            else:
+                rx, ry = dx, dy
+            pts.append((ocx + rx, ocy + ry))
+        return [
+            round(min(p[0] for p in pts), 4),
+            round(min(p[1] for p in pts), 4),
+            round(max(p[0] for p in pts), 4),
+            round(max(p[1] for p in pts), 4),
+        ]
+
     oa_blocks = []
+    cal_blocks = 0
+    max_mismatch = 0.0
     for b in raw_blocks:
         oa_bb = [x_to_oa(b["x"]), y_to_oa(b["y"] + b["h"]), x_to_oa(b["x"] + b["w"]), y_to_oa(b["y"])]
-        oa_blocks.append({
+        it_spec = design_items.get(b["owner"], {})
+        cal_key = it_spec.get("pcellCal")
+        cal = cal_variants.get(cal_key) if cal_key else None
+        blk_entry = {
             "id": b["id"],
             "owner": b["owner"],
             "master": b["master"],
@@ -271,7 +305,31 @@ def export_oa_blueprint(
             "oaBbox": oa_bb,
             "oaCenter": [round(0.5 * (oa_bb[0] + oa_bb[2]), 4), round(0.5 * (oa_bb[1] + oa_bb[3]), 4)],
             "nets": b["nets"],
-        })
+        }
+        if cal:
+            cal_blocks += 1
+            rw, rh = cal["realSize"]
+            ow, oh = oa_bb[2] - oa_bb[0], oa_bb[3] - oa_bb[1]
+            # Account for 90/270 deg rotations swapping w/h
+            exp_w, exp_h = (rh, rw) if (b["orientation"] % 2 == 1) else (rw, rh)
+            mismatch = round(max(abs(ow - exp_w), abs(oh - exp_h)), 4)
+            max_mismatch = max(max_mismatch, mismatch)
+            blk_entry["pcellCal"] = cal_key
+            blk_entry["realSize"] = cal["realSize"]
+            blk_entry["originOffset"] = cal["originOffset"]
+            blk_entry["sizeMismatchUm"] = mismatch
+            oa_terms = {}
+            for tname, tpins in cal.get("terminals", {}).items():
+                oa_terms[tname] = [
+                    {
+                        "layer": tp["layer"],
+                        "metal": tp.get("metal"),
+                        "oaBox": _transform_oa_local_box(tp["oaLocalBox"], rw, rh, b["orientation"], oa_bb),
+                    }
+                    for tp in tpins
+                ]
+            blk_entry["oaTerminals"] = oa_terms
+        oa_blocks.append(blk_entry)
 
     abutment = _compute_abutments(oa_blocks, design_items, signoff_cfg.get("devices", {}))
 
@@ -324,11 +382,17 @@ def export_oa_blueprint(
         checklist.append({**step, "ruleFile": rpath})
 
     blueprint = {
-        "schema": "oa-blueprint-v1.1",
+        "schema": "oa-blueprint-v1.3",
         "coordinateSource": coord_source,
         "sourceMaster": master,
         "copyOnWriteTarget": {"lib": lib, "cell": target_cell, "view": "layout", "originalReadOnly": True},
         "dimensionsUm": {"width": round(w, 4), "height": round(h, 4), "area": round(w * h, 2)},
+        "calibrationAudit": {
+            "calibratedBlocks": cal_blocks,
+            "totalBlocks": len(oa_blocks),
+            "maxSizeMismatchUm": round(max_mismatch, 4),
+            "isStrictOneToOne": cal_blocks > 0 and max_mismatch <= 0.05,
+        },
         "blocks": oa_blocks,
         "abutment": abutment,
         "routing": oa_routing,

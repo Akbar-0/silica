@@ -71,15 +71,15 @@ let((cv fp bb)
           fprintf(fp "LBL %s %s %s %g %g\\n" lyr purp (sprintf nil "%L" (sh~>theLabel || "")) car(sh~>xy) cadr(sh~>xy))
         )
         (ot == "rect"
-          fprintf(fp "RECT %s %s %g %g %g %g %s\\n" lyr purp caar(sb) cadar(sb) caadr(sb) cadadr(sb) (if(netName != "" netName "-")))
+          fprintf(fp "RECT %s %s %g %g %g %g %s\\n" lyr purp caar(sb) cadar(sb) caadr(sb) cadadr(sb) if(netName != "" netName "-"))
         )
         (ot == "path"
-          fprintf(fp "PATH %s %s %g %g %g %g %g %s" lyr purp (sh~>width || 0.2) caar(sb) cadar(sb) caadr(sb) cadadr(sb) (if(netName != "" netName "-")))
+          fprintf(fp "PATH %s %s %g %g %g %g %g %s" lyr purp (sh~>width || 0.2) caar(sb) cadar(sb) caadr(sb) cadadr(sb) if(netName != "" netName "-"))
           foreach(pt sh~>points fprintf(fp " %g,%g" car(pt) cadr(pt)))
           fprintf(fp "\\n")
         )
         (ot == "polygon"
-          fprintf(fp "POLY %s %s %g %g %g %g %s" lyr purp caar(sb) cadar(sb) caadr(sb) cadadr(sb) (if(netName != "" netName "-")))
+          fprintf(fp "POLY %s %s %g %g %g %g %s" lyr purp caar(sb) cadar(sb) caadr(sb) cadadr(sb) if(netName != "" netName "-"))
           foreach(pt sh~>points fprintf(fp " %g,%g" car(pt) cadr(pt)))
           fprintf(fp "\\n")
         )
