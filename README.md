@@ -8,9 +8,43 @@
 3. **反向导入版图** — 从已有 OA `layout` 只读提取真实金属、过孔、端口与护环回填工作台；
 4. **生成 Virtuoso 版图** — 按原件只读保护原则导出 OA 蓝图、生成受控副本并串联 Calibre 签核；下方支持勾选 **「独立 Agent 复核网页与实版」**，自动启用生成前（Round-1 网页版图）+ 生成后（Round-2 实片与签核报告）的双审闭环。
 
-![Virtuoso Floorplan v1.3.0：原理图联动、Guard Ring 与多层走线叠加、图层过滤及四项协作开关](docs/demo.png)
+![Virtuoso Floorplan v1.3.0：1:1 PCell 标定、多层走线与 Guard Ring 叠加、原理图联动及四项协作开关](docs/04_auto_routing.png)
 
 > **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从内置 CIW 通道一行 `load(...)` 连通、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
+
+## 全流程实机展示
+
+以下截图来自同一套模拟电路模块的完整交互流程演示（含反向导入复用模块 → 手摆 + Auto Floorplan 对齐 → Auto Routing 与双向高亮 → 1:1 落片 Virtuoso OA）：
+
+### 1. 反向导入已有版图（复用历史项目模块）
+可将之前项目中已经画好、需要复用的子模块 OA `layout` 只读反向提取回工作台，自动还原真实金属走线、过孔、端口与器件相对位置，方便在新顶层中直接集成复用：
+
+![反向导入已有子模块版图，复用历史项目模块](docs/01_reverse_import.png)
+
+### 2. 手动粗调布局 + Auto Floorplan 协作对齐
+设计师可以先在画布上手动拖放关键模块/电阻阵列，并在右上角「本轮建议 / 要求」输入框中用自然语言写下对齐与紧凑化要求：
+
+![手动调整粗排并输入本轮自然语言建议](docs/02_manual_floorplan.png)
+
+点击 **Auto Floorplan** 后，AI 自动沿用手动规划意图，完成全局对称对齐、共质心排列与 Dummy 贴合收紧（示例外框面积缩减约 32%，`0` 重叠），同时右侧电路原理图保持同步查看：
+
+![Auto Floorplan 自动收紧对齐结果](docs/03_auto_floorplan.png)
+
+### 3. Auto Routing 多层走线叠加与原理图双向高亮
+> **说明**：下方 Auto Routing 与最终实片中的连线效果目前仅为**功能展示性质**，用于演示多层走线规划、Guard Ring 叠加、图层过滤与原理图双向高亮联动，**尚未经过多轮器件级实连及签核 DRC/LVS 收敛迭代**。
+
+点击 **Auto Routing** 后在画布上实时叠加多层金属、过孔、端口与分色 Guard Ring（右下角图例可按层独立开关）：
+
+![Auto Routing 多层走线与 Guard Ring 规划叠加（展示性质）](docs/04_auto_routing.png)
+
+点击画布上任意金属走线、护环或端口（示例为 `VOUTP`），左侧版图与右侧电路原理图中的对应网络及相连器件会实时双向高亮定位：
+
+![点击走线与右侧电路原理图双向高亮联动](docs/05_routing_highlight.png)
+
+### 4. 生成真实 Virtuoso OA 版图（1:1 实测标定落片）
+结合 `v1.3.0` 的 `calibrate-pcells` 1:1 真实 PDK PCell 尺寸与端口标定，点击 **生成 Virtuoso 版图** 后直接写入受控副本的真实 OA `layout`（原件严格只读未动，网页与实片几何严格 1:1 对应；同样注：图中布线当前为展示性质，未经过多轮 DRC/LVS 收口迭代）：
+
+![在 Cadence Virtuoso 中生成的 1:1 真实 OA 版图实拍](docs/06_virtuoso_layout.png)
 
 ## v1.3.0 核心能力与改版亮点
 
