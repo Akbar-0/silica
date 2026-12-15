@@ -31,42 +31,20 @@
 ![Auto Floorplan 自动收紧对齐结果](docs/03_auto_floorplan.png)
 
 ### 3. Auto Routing 多层走线叠加与原理图双向高亮
-> **说明**：下方 Auto Routing 与最终实片中的连线效果目前仅为**功能展示性质**，用于演示多层走线规划、Guard Ring 叠加、图层过滤与原理图双向高亮联动，**尚未经过多轮器件级实连及签核 DRC/LVS 收敛迭代**。
+> 注：以下 Auto Routing 仅为初版功能展示效果，未在网页中继续逐轮细调走线。
 
 点击 **Auto Routing** 后在画布上实时叠加多层金属、过孔、端口与分色 Guard Ring（右下角图例可按层独立开关）：
 
-![Auto Routing 多层走线与 Guard Ring 规划叠加（展示性质）](docs/04_auto_routing.png)
+![Auto Routing 多层走线与 Guard Ring 规划叠加](docs/04_auto_routing.png)
 
 点击画布上任意金属走线、护环或端口（示例为 `VOUTP`），左侧版图与右侧电路原理图中的对应网络及相连器件会实时双向高亮定位：
 
 ![点击走线与右侧电路原理图双向高亮联动](docs/05_routing_highlight.png)
 
-### 4. 生成真实 Virtuoso OA 版图（1:1 实测标定落片）
-结合 `v1.3.0` 的 `calibrate-pcells` 1:1 真实 PDK PCell 尺寸与端口标定，点击 **生成 Virtuoso 版图** 后直接写入受控副本的真实 OA `layout`（原件严格只读未动，网页与实片几何严格 1:1 对应；同样注：图中布线当前为展示性质，未经过多轮 DRC/LVS 收口迭代）：
+### 4. 生成真实 Virtuoso OA 版图
+结合真实 PDK PCell 1:1 尺寸与端口标定，点击 **生成 Virtuoso 版图** 后直接写入受控副本的真实 OA `layout`（原件严格只读未动，网页与实片几何 1:1 对应），并可串联 Calibre DRC / LVS / Antenna / PEX 签核流程：
 
 ![在 Cadence Virtuoso 中生成的 1:1 真实 OA 版图实拍](docs/06_virtuoso_layout.png)
-
-## v1.3.0 核心能力与改版亮点
-
-- **1:1 真实 PDK PCell 标定（`floorplan.py calibrate-pcells --apply`）**：建台后直接在 Virtuoso 临时内存 cell 中探查所有唯一叶器件 PCell 的**真实 `bBox`、真实 `terminals` 金属层/端口框及内部金属极板阻挡层**（如 MIM 电容的 `M5` 底板与 `M6` 顶板），自动清理临时 cell（`0` 残留、`0 .cdslck`）并写入 `dist/pcell-calibration.json`，让网页画布与 Virtuoso OA **严格 1:1 等尺寸**，从源头彻底根治「网页与实片尺寸脱节、搬到 Virtuoso 走线全歪」的问题。
-- **器件内部极板短路 + 断网/悬空端点强校验（`check_routing.js`）**：升级递归校验器，除原有线宽/间距/过孔/跨层次短路检查外，新增 ① **器件内部金属极板短路拦截（`device_plate_short`）**（自动拦住异网 `M5`/`M6` 横穿 MIM 电容极板）；② **并查集同网连通性检查（`openNet`）**；③ **悬空端点检查（`floatingDrop`）**；并将反向导入 GDS 内部自带的 `IMPORTED` 多边形提示独立分类，不掩盖顶层真实违例。
-- **原子配置重建与前端渲染升级（`rebuild-profile` + `web/app.js` + `web/schematic.js`）**：中途修改 `profile.json`（如开启 `split_units` 或写入 PCell 标定）时一键 `floorplan.py rebuild-profile` 同步重建 `design.js`、`schematic-data.js` 与所有修订号，彻底根治原理图消失与 `bridge.py` 缓存过期报 HTTP 400；`app.js` 升级 `GUARD_NW`/`GUARD_NWELL`/`GUARD_ISO`/`GUARD_PSUB` 分色渲染、端口标签自动避障错排与缩放分级显示；`reverse_import.py` 修复 SKILL 多余括号；`eval-skill --file` 兼容 Windows UTF-8 BOM。
-- **内置零依赖 / 零端口 / 零调度槽位 CIW 通道（`fp_link`）**：不再强制安装任何第三方桥接仓库！基于 Cadence 公开标准 SKILL API（`ipcGetPid` / `ipcBeginProcess` / `errsetstring`）与 POSIX `/bin/sh` 实现私有目录（`0700`）原子邮箱通信——**无需开放 TCP 端口、无需 SSH 隧道、在 LSF/Slurm 集群下占用 0 个额外计算槽位**（满槽照常连通），且天然兼容 `csh`/`tcsh`/`bash` 登录 shell 与无 Python 的计算节点。仍向下兼容 `--connection`（`virtuoso-bridge-lite`）和自定义 `--adapter`。
-
-- **开局即建受控工作副本（全程同副本、不切端口）**：`floorplan.py capture --create-replica`（或 `prepare-replica`）在选定 `TOP` 时即告知用户并在同库克隆 `<TOP>_<agent>` 副本（原件严格只读），后续补 dummy、改原理图、布线与生成 OA 都在同一副本与同一网页端口连贯完成。
-- **提前绑定 DRC / LVS / Antenna / PEX Rulefile 与工艺金属规则**：`profile.json` 支持 `signoff` 与 `metal_rules` 配置段，随工作区持久化至 `dist/signoff-config.json`，`audit-routing` 与 `oa-blueprint` 自动继承，避免落片时才临时找规则文件。
-- **实时快照真值 + MOS/电阻原生节距贴合校准**：`oa_workflow.py --snapshot` 直接读取网页最新手摆与 `Auto Floorplan` 坐标（杜绝读到过期磁盘文件），并自动识别 MOS 零间距紧贴行（`abut_pitch_um`）与电阻/Dummy 叠层（按原件真实 `w + segSp` 计算 `oaAlignedCenter`），解决实片电阻 dummy 与 MOS 阵列对不齐的痛点。
-- **多层布线与 Guard Ring 可视化叠加**：新增「显示/隐藏连线」开关与交互式图例，点击图例按钮即可按层独立显隐 `GuardRing / M1..Mn / Via / Port`；点击画布中任意金属线、护环或端口即可与原理图双向高亮整条网络（支持总线表达式展开）。
-- **四项协作开关复用同一建议框**：`Auto Floorplan`、`Auto Routing`、`反向导入版图`（附「含护环与金属连线」选项）、`生成 Virtuoso 版图`（附「独立 Agent 复核网页与实版」选项）统一走本地 SQLite 协作队列，支持热刷新布线覆盖层（`/api/routing`）及长等待静默监听（`wait --seconds 3600` / `--until-request`）。
-- **多单元无源器件拆分**：除 MOS 单指（`copies × fingers`）外，支持在工艺配置中对电容/电阻阵列开启 `split_units`（`unitArray` / `capUnits`），按单元独立手摆与贴边吸附。
-- **无头工程工具链（Headless Toolchain）**：
-  - `scripts/engine.js`：输出外框、纵横比、信号网 HPWL、Top-N 最长网、器件重心（centroids）与零重叠门禁导出；
-  - `scripts/fp_lib.py`：8 朝向 `pose_for_topleft`、`place_abba_rows` 共质心排布与差分重心失配审计；
-  - `scripts/check_routing.js`：基于可配置工艺规则的**递归跨层次布线 & DRC 预检**（最小线宽、异网短路/间距、过孔间距、跨层子块展平）；
-  - `scripts/render_layout.py`：无头高分辨率 PNG 渲染器（可选 `matplotlib`，支持叠加 Guard Ring/金属走线、标准单元电源轨朝向标、dummy 阴影与关键网飞线）；
-  - `scripts/reverse_import.py`：只读 SKILL 导出已有 OA `layout`，用正交多边形水平扫描线精确拆矩形并写入 `routing-plan.js`；
-  - `scripts/oa_workflow.py`：原件只读保护命名（`<orig>_<agent>`）、Web→OA 坐标蓝图导出、Calibre 5/6 步签核清单与独立双审包。
-- **多 AI 助手兼容**：解除单一宿主限制，`bridge.py` 支持 `FLOORPLAN_CHAT_ID` / `CODEX_THREAD_ID` / `ANTIGRAVITY_CONVERSATION_ID` / `CLAUDE_SESSION_ID` / `--chat-id` 与 `--agent-name`。
 
 ## 安装与快速连通（单仓库开箱即用）
 
