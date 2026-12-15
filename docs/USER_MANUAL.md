@@ -1,4 +1,4 @@
-# Virtuoso Floorplan `v1.1.0` 完整操作手册
+# Virtuoso Floorplan `v1.2.0` 完整操作手册
 
 本手册面向**实际画版图的工程师 / 课题组成员**，按真实使用顺序讲清每一步应该在**聊天对话框**和**浏览器工作台**里做什么。
 
@@ -7,7 +7,7 @@
 ## 全流程总览（一眼看懂怎么配合）
 
 ```text
-[准备阶段] 启动独立 Virtuoso 实例并配好 Virtuoso Bridge（记下 CIW PID，准备好 DRC/LVS rulefile 路径）
+[准备阶段] 启动独立 Virtuoso 实例，在 CIW 加载一行内置 load(".../.fp_link/fp_link.il")（记下 PID，准备好 DRC/LVS rulefile）
     ↓
 [第 1 步 · 对话框] 告诉 AI 连接配置 / PID / 库名 / TOP / DRC & LVS rulefile
                    → AI 明确告知原件只读，先在同库创建受控工作副本 <TOP>_<agent>，只读采集并打开网页工作台
@@ -43,29 +43,29 @@
     ```
   - **Antigravity (Gemini) / Claude Code / 其他 Agent**：在项目中加载本插件的 [SKILL.md](../plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) 即可使用全部脚本与协作队列。
 
-### 0.2 准备 Virtuoso Bridge 与专用 Virtuoso 实例
-要让 AI 在线读取你的原理图、反向导入已有 layout 或回写受控 OA 版图，需先打通 Virtuoso 连接：
+### 0.2 一行连通专用 Virtuoso 实例（内置 `fp_link`，无需第三方桥接）
+要让 AI 在线读取你的原理图、反向导入已有 layout 或回写受控 OA 版图，只需使用插件自带的零端口、零调度槽位邮箱通道：
 
-1. **下载并配置 Virtuoso Bridge**：在线模式默认依赖开源桥接工具 **[Arcadia-1/virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)**（[中文安装与配置文档](https://virtuoso-bridge.tokenzhang.com/guide/?lang=zh)），可直接一并克隆安装：
+1. **启动一个给 AI 专用的 Virtuoso 实例**（强烈建议与你个人手动改图的 Virtuoso 窗口分开，防止误操作或文件锁冲突）。
+2. **生成并部署内置 `fp_link.il`**（在本地终端或直接让 AI 执行）：
    ```sh
-   git clone https://github.com/Arcadia-1/virtuoso-bridge-lite.git
-   cd virtuoso-bridge-lite
-   uv venv .venv && source .venv/bin/activate   # 或 python -m venv .venv
-   uv pip install -e .                          # 或 pip install -e .
-   virtuoso-bridge init user@host
-   virtuoso-bridge start
+   python scripts/floorplan.py link-init --remote-dir /home/<user>/.fp_link --ssh <your-eda-host>
    ```
-   如果你的集群采用 LSF/Slurm 等专用中继，也可按 [GUIDE.md](../plugins/virtuoso-floorplan/GUIDE.md) 接入自定义 Python 适配器模块。
-2. **启动一个给 AI 专用的 Virtuoso 实例**（强烈建议与你个人手动改图的 Virtuoso 窗口分开，防止误操作或文件锁冲突）。
-3. **记下该专用实例的 PID**：在那个 Virtuoso 的 CIW 命令行输入：
+   *(若服务器目录已挂载到本机，用 `--mount <本地路径>` 代替 `--ssh`；也可以只加 `--out fp_link.il` 手动传到服务器。)*
+3. **在专用 Virtuoso 的 CIW 执行一行加载**：
    ```lisp
-   ipcGetPid()
+   load("/home/<user>/.fp_link/fp_link.il")
    ```
-   把返回的数字记下来（例如 `12345`）。插件每次连接前都会强制核对 PID，防止连错窗口。
-4. **准备一个服务器可写导出目录**（用于暂存只读导出的原理图/版图 TSV，例如 `/project/me/fp_exports`）。
+   CIW 会立即打印：
+   ```text
+   [fp-link] Ready: PID=12345 host=nodeX dir=/home/<user>/.fp_link/fp_ciw_12345
+   ```
+   把里面的 `PID`（例如 `12345`）记下来。插件每次操作前都会实时握手核对 `ipcGetPid()`，绝不连错窗口；且全程不开 TCP 端口、不占任何 LSF/Slurm 额外槽位。需要关闭监听时在 CIW 输入 `fpLinkStop()` 即可。
+4. **准备一个服务器可写导出目录**（用于暂存只读导出的原理图/版图 TSV，例如 `/project/me/fp_exports`，也可直接复用 `/home/<user>/.fp_link`）。
 
-> **如果暂时没有配好 Virtuoso Bridge？**
-> 也可以纯离线使用：让 AI 执行 `floorplan.py export-script` 生成一份只读 SKILL 脚本，你自己放到 CIW 里 `load("export.il")`，把生成的两份 TSV 下载到本地后交给 AI 导入即可。同样，想先熟悉界面也可以直接让 AI 跑内置 `demo`（无需任何 EDA 环境）。
+> **备选方式**：
+> - **已有 `virtuoso-bridge-lite` 或自建集群适配器？** 本插件继续兼容 `--connection <profile>` 与 `--adapter <module:factory>`（见 [GUIDE.md](../plugins/virtuoso-floorplan/GUIDE.md)）。
+> - **纯离线模式**：不连服务器也能让 AI 用 `floorplan.py export-script` 生成只读 SKILL，在 CIW 手动 `load(...)` 后把两份 TSV 导入本地工作台；或直接跑内置 `demo`。
 
 ---
 
@@ -73,17 +73,17 @@
 
 新建一个项目聊天，直接把**连接方式、CIW PID、工作库、TOP 单元名、导出目录**告诉 AI。可以直接复制下面模板修改：
 
-### 模板 A：通过 Virtuoso Bridge 在线连接（推荐）
+### 模板 A：通过内置 `fp_link` 在线连接（推荐，零端口零槽位）
 > 请使用 `virtuoso-floorplan` 插件：
-> - Virtuoso Bridge 连接配置：`lab`（或：使用我的本地适配器 `my_cluster_adapter:connect`）
-> - 目标专用 CIW PID：`12345`
+> - 连接方式：内置邮箱 `--mailbox /home/me/.fp_link`，SSH 主机 `eda-login`（或本地挂载 `Z:\me\.fp_link`）
+> - 目标专用 CIW PID：`12345`（已在 CIW 执行 `load("/home/me/.fp_link/fp_link.il")`）
 > - 目标原理图：`my_work_lib / my_top_cell / schematic`（请保留原件只读，在同库建受控副本 `my_top_cell_fp` 开展后续修改）
 > - 签核规则文件（可选，强烈建议提前给齐）：
 >   - DRC rulefile：`/pdk/calibre/drc.rules`
 >   - Antenna rulefile：`/pdk/calibre/ant.rules`
 >   - LVS rulefile：`/pdk/calibre/lvs.rules`
 >   - PEX rulefile：`/pdk/calibre/xrc.rules`
-> - 服务器导出目录：`/project/me/fp_exports`（本地挂载路径 `Z:\me\fp_exports`，或通过 SSH 主机 `eda-login` 拉取）
+> - 服务器导出目录：`/project/me/fp_exports`（本地挂载路径 `Z:\me\fp_exports`，或复用同一 SSH 主机 `eda-login` 拉取）
 > - 工作区保存路径：`./workspaces/my_top`
 >
 > 请先核对 PID，创建受控工作副本并采集原理图，把签核规则写入 `profile.json` 后启动网页工作台。

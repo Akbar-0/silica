@@ -1,6 +1,7 @@
-"""Create and operate a portable Virtuoso Floorplan v1.1.0 workspace:
-prepare copy-on-write replica, capture/import schematics, reverse-import OA layouts,
-audit routing/DRC with PDK metal rules, render PNGs, and build abutment-calibrated OA blueprints.
+"""Create and operate a portable Virtuoso Floorplan v1.2.0 workspace:
+built-in zero-port/zero-slot NFS mailbox CIW link (no third-party bridge required),
+copy-on-write replica, schematic capture/import, reverse-import OA layouts,
+audit routing/DRC with PDK metal rules, render PNGs, and abutment-calibrated OA blueprints.
 """
 import argparse
 from datetime import datetime
@@ -17,6 +18,7 @@ from uuid import uuid4
 
 import build_model
 import extract
+import fp_link
 import oa_workflow
 import render_layout
 import reverse_import
@@ -35,13 +37,21 @@ def profile_at(path):
 
 
 def _open_client(args):
-    if args.adapter:
+    if getattr(args, "mailbox", None):
+        return fp_link.MailboxClient(
+            args.mailbox,
+            pid=getattr(args, "pid", None),
+            mount=getattr(args, "mailbox_mount", None),
+            ssh=getattr(args, "ssh", None),
+            ssh_config=getattr(args, "ssh_config", None),
+        )
+    if getattr(args, "adapter", None):
         module, sep, name = args.adapter.partition(":")
         if not sep:
             raise ValueError("Expected module:factory for the local adapter")
         return getattr(importlib.import_module(module), name)()
     from virtuoso_bridge import VirtuosoClient
-    return VirtuosoClient.from_env(profile=args.connection, log_to_ciw=False)
+    return VirtuosoClient.from_env(profile=getattr(args, "connection", None), log_to_ciw=False)
 
 
 def publish(work, hierarchy, graphics, lib, top, profile, routing_seed=None):
@@ -162,6 +172,36 @@ def main():
     demo = sub.add_parser("demo", help="create the built-in mixed-signal demo workspace with sample routing")
     demo.add_argument("--work", type=Path, required=True)
 
+    li = sub.add_parser("link-init", help="generate/deploy built-in zero-port CIW mailbox loader (fp_link.il)")
+    li.add_argument("--remote-dir", required=True, help="private shared POSIX directory on Virtuoso host (e.g. /home/me/.fp_link)")
+    li.add_argument("--out", type=Path, help="optional local file to save fp_link.il")
+    li.add_argument("--mount", type=Path, help="optional local mount of --remote-dir")
+    li.add_argument("--ssh", help="optional OpenSSH host alias to upload fp_link.il directly")
+    li.add_argument("--ssh-config", type=Path, help="optional OpenSSH config file")
+    li.add_argument("--poll-sec", default="0.2", help="watcher poll interval in seconds (default 0.2)")
+
+    ls = sub.add_parser("link-status", help="list active built-in CIW mailbox sessions and test live PID handshake")
+    ls.add_argument("--mailbox", required=True, help="shared mailbox root directory")
+    ls.add_argument("--pid", type=int, help="target CIW PID")
+    ls.add_argument("--mailbox-mount", type=Path, help="local mount of --mailbox")
+    ls.add_argument("--ssh", help="OpenSSH host alias sharing --mailbox")
+    ls.add_argument("--ssh-config", type=Path, help="optional OpenSSH config file")
+    ls.add_argument("--timeout", type=float, default=15.0)
+
+    ev = sub.add_parser("eval-skill", help="verify target CIW PID and execute SKILL via built-in mailbox, bridge, or adapter")
+    ev.add_argument("--pid", type=int, required=True, help="target CIW PID")
+    ev_src = ev.add_mutually_exclusive_group(required=True)
+    ev_src.add_argument("--code", help="inline SKILL expression")
+    ev_src.add_argument("--file", type=Path, help="local .il file to execute")
+    ev.add_argument("--timeout", type=float, default=120.0)
+    ev_tr = ev.add_mutually_exclusive_group()
+    ev_tr.add_argument("--mailbox", help="built-in zero-port CIW mailbox root directory")
+    ev_tr.add_argument("--connection", help="optional virtuoso-bridge-lite profile")
+    ev_tr.add_argument("--adapter", help="site-provided Python module:factory")
+    ev.add_argument("--mailbox-mount", type=Path, help="local mount of --mailbox")
+    ev.add_argument("--ssh", help="OpenSSH host alias sharing --mailbox")
+    ev.add_argument("--ssh-config", type=Path, help="optional OpenSSH config file")
+
     pr = sub.add_parser("prepare-replica", help="create a copy-on-write working replica (<TOP>_<agent>) before editing")
     pr.add_argument("--lib", required=True)
     pr.add_argument("--top", required=True)
@@ -172,8 +212,12 @@ def main():
     pr.add_argument("--out", type=Path, help="write SKILL script to file instead of executing online")
     pr.add_argument("--pid", type=int, help="target CIW PID for online execution")
     pr_tr = pr.add_mutually_exclusive_group()
-    pr_tr.add_argument("--connection", help="configured virtuoso-bridge-lite profile")
+    pr_tr.add_argument("--mailbox", help="built-in zero-port CIW mailbox root directory")
+    pr_tr.add_argument("--connection", help="optional virtuoso-bridge-lite profile")
     pr_tr.add_argument("--adapter", help="site-provided Python module:factory")
+    pr.add_argument("--mailbox-mount", type=Path, help="local mount of --mailbox")
+    pr.add_argument("--ssh", help="OpenSSH host alias sharing --mailbox")
+    pr.add_argument("--ssh-config", type=Path, help="optional OpenSSH config file")
 
     for name in ("capture", "export-script", "import"):
         p = sub.add_parser(name)
@@ -196,8 +240,10 @@ def main():
             p.add_argument("--replica-version", type=int, default=1)
             p.add_argument("--overwrite-replica", action="store_true")
             transport = p.add_mutually_exclusive_group()
-            transport.add_argument("--connection", help="configured virtuoso-bridge-lite profile")
+            transport.add_argument("--mailbox", help="built-in zero-port CIW mailbox root directory (no external bridge needed)")
+            transport.add_argument("--connection", help="optional virtuoso-bridge-lite profile")
             transport.add_argument("--adapter", help="site-provided Python module:factory")
+            p.add_argument("--mailbox-mount", type=Path, help="optional local mount of --mailbox (when --mount points to export dir)")
             files = p.add_mutually_exclusive_group(required=True)
             files.add_argument("--mount", type=Path, help="local mount of the export directory")
             files.add_argument("--ssh", help="OpenSSH host sharing the remote export directory")
@@ -248,6 +294,55 @@ def main():
         rt_json = demo_dir / "routing-plan.json"
         rt_seed = json.loads(rt_json.read_text(encoding="utf-8-sig")) if rt_json.exists() else None
         return publish(args.work, demo_dir / "hierarchy.tsv", demo_dir / "graphics.tsv", "demo", "receiver", profile_at(demo_dir / "profile.json"), routing_seed=rt_seed)
+    if args.mode == "link-init":
+        info = fp_link.deploy_ciw_skill(
+            args.remote_dir,
+            out=args.out,
+            mount=args.mount,
+            ssh=args.ssh,
+            ssh_config=args.ssh_config,
+            poll_sec=args.poll_sec,
+        )
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return
+    if args.mode == "link-status":
+        with fp_link.MailboxClient(
+            args.mailbox,
+            pid=args.pid,
+            mount=args.mailbox_mount,
+            ssh=args.ssh,
+            ssh_config=args.ssh_config,
+            timeout=args.timeout,
+        ) as client:
+            sessions = client.list_sessions()
+            out = {"mailbox": args.mailbox, "sessions": sessions, "live": None}
+            if args.pid is not None or len(sessions) == 1:
+                try:
+                    actual = client.handshake_virtuoso_pid(timeout=args.timeout)
+                    out["live"] = {"ok": True, "pid": actual, "matched": (args.pid is None or actual == args.pid)}
+                except Exception as exc:
+                    out["live"] = {"ok": False, "error": str(exc)}
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            if out["live"] is not None and not out["live"].get("ok"):
+                sys.exit(1)
+        return
+    if args.mode == "eval-skill":
+        code = args.code if args.code is not None else args.file.read_text(encoding="utf-8")
+        with _open_client(args) as client:
+            actual = client.handshake_virtuoso_pid()
+            if actual != args.pid:
+                raise ValueError(f"Selected CIW PID {actual!r} differs from requested PID {args.pid}")
+            res = client.execute_skill(code, timeout=args.timeout)
+        out = {
+            "ok": bool(res.ok),
+            "pid": actual,
+            "output": getattr(res, "output", ""),
+            "errors": list(getattr(res, "errors", []) or []),
+        }
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        if not out["ok"]:
+            sys.exit(1)
+        return
     if args.mode == "prepare-replica":
         return prepare_replica(args)
     if args.mode == "export-layout-script":

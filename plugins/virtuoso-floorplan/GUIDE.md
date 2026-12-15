@@ -1,25 +1,39 @@
-# 连接、工艺与全流程手册（v1.1.0）
+# 连接、工艺与全流程手册（v1.2.0）
 
-> 想看面向工程师的端到端操作步骤与对话框话术模板（含 Virtuoso Bridge 接入、开局建受控副本、提前指定 DRC/LVS rulefile、四大网页按钮与独立 Agent 双审闭环），请先阅读 [完整用户操作手册](../../docs/USER_MANUAL.md)。
+> 想看面向工程师的端到端操作步骤与对话框话术模板（含内置零依赖 `fp_link` 接入、开局建受控副本、提前指定 DRC/LVS rulefile、四大网页按钮与独立 Agent 双审闭环），请先阅读 [完整用户操作手册](../../docs/USER_MANUAL.md)。
 
-以下命令在 `plugins/virtuoso-floorplan` 目录执行。Python 3.10+ 运行采集、建模、队列与反向导入；Node.js 18+ 运行无头量化引擎、初排检查与递归跨层次 DRC 预检；PNG 渲染器额外使用可选依赖 `matplotlib`。
+以下命令在 `plugins/virtuoso-floorplan` 目录执行。Python 3.10+ 运行内置 CIW 邮箱通道、采集、建模、队列与反向导入；Node.js 18+ 运行无头量化引擎、初排检查与递归跨层次 DRC 预检；PNG 渲染器额外使用可选依赖 `matplotlib`。
 
-## 1. 创建受控工作副本并从 Virtuoso 采集原理图
+## 1. 内置零端口 / 零槽位 CIW 通道（`fp_link`）与原理图采集
 
-推荐在选定原件 `lib/top` 时直接使用 `--create-replica`（先在同库安全克隆 `<top>_<agent>`，原件严格只读不动），后续加 dummy、改原理图与落 OA 均在同一副本内完成：
+本插件内置零依赖邮箱通道 [fp_link.py](scripts/fp_link.py)（基于公开 Cadence SKILL API `ipcGetPid` / `ipcBeginProcess` / `errsetstring` 与 POSIX `/bin/sh`，权限 `0700`，**无需第三方桥接、无需 TCP 端口、在 LSF/Slurm 集群占 0 个额外计算槽位**）：
 
 ```sh
-python scripts/floorplan.py capture --connection lab --pid 12345 --lib mylib --top my_top --create-replica --agent-tag codex --profile my-pdk.json --remote-dir /project/me/exports --mount /mnt/project/me/exports --work workspaces/my_top
+# 1) 生成并上传 fp_link.il 到服务器私有目录（也可用 --mount 或 --out）
+python scripts/floorplan.py link-init --remote-dir /home/me/.fp_link --ssh eda-login
+#    在专用 Virtuoso CIW 粘贴并运行：load("/home/me/.fp_link/fp_link.il")
+
+# 2) 核验实时 PID 握手
+python scripts/floorplan.py link-status --mailbox /home/me/.fp_link --pid 12345 --ssh eda-login
+
+# 3) 执行任意经 PID 核验的 SKILL（如补 dummy、写 OA、回读 bBox）
+python scripts/floorplan.py eval-skill --mailbox /home/me/.fp_link --pid 12345 --ssh eda-login --code 'list(ipcGetPid() getWorkingDir())'
+```
+
+选定原件 `lib/top` 时推荐直接使用 `--create-replica`（先在同库安全克隆 `<top>_<agent>`，原件严格只读不动），后续加 dummy、改原理图与落 OA 均在同一副本内完成：
+
+```sh
+python scripts/floorplan.py capture --mailbox /home/me/.fp_link --pid 12345 --lib mylib --top my_top --create-replica --agent-tag codex --profile my-pdk.json --remote-dir /project/me/exports --ssh eda-login --work workspaces/my_top
 ```
 
 也可单独用 `prepare-replica` 先创建副本（支持 `--out replica.il` 离线模式）：
 
 ```sh
-python scripts/floorplan.py prepare-replica --connection lab --pid 12345 --lib mylib --top my_top --agent-tag codex
+python scripts/floorplan.py prepare-replica --mailbox /home/me/.fp_link --pid 12345 --ssh eda-login --lib mylib --top my_top --agent-tag codex
 ```
 
-- 没有本地挂载时，用 `--ssh my-eda-host`（可选 `--ssh-config FILE`）代替 `--mount`。
-- 自有集群接入层可用 `--adapter module:factory` 替代 `--connection`。
+- 服务器目录已挂载到本机时，用 `--mount /mnt/project/me/exports` 与 `--mailbox-mount /mnt/home/me/.fp_link` 替代 `--ssh`（无需 SSH）。
+- 如需复用已有的 `virtuoso-bridge-lite` 或自有集群适配器，可用 `--connection lab` 或 `--adapter module:factory` 替代 `--mailbox`。
 - 只有 CIW 时，用 `export-script` 生成只读 SKILL，在 CIW 执行 `load(...)` 后将两份 TSV 传给 `import`：
 
 ```sh

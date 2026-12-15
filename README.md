@@ -1,6 +1,6 @@
-# Virtuoso Floorplan `v1.1.0`
+# Virtuoso Floorplan `v1.2.0`
 
-一个面向模拟与混合信号 IC 设计的 **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。选定 Cadence Virtuoso 中的目标 `lib/TOP` 后，**默认先在同库创建受控工作副本（原件严格只读）**，再生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
+一个**开箱即用、零第三方桥接依赖**的模拟与混合信号 IC **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。内置**零端口、零 LSF/Slurm 额外计算槽位**的原生 Virtuoso CIW 邮箱通道（`fp_link`），在目标 CIW 执行一行 `load(...)` 即可连通。选定 Cadence Virtuoso 中的目标 `lib/TOP` 后，**默认先在同库创建受控工作副本（原件严格只读）**，再生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
 
 在顶部统一的**「本轮建议 / 要求」**输入框写下意图后，可一键触发四项协作流程：
 1. **Auto Floorplan** — 布局粗排与共质心/对称/碰撞复核；
@@ -8,11 +8,13 @@
 3. **反向导入版图** — 从已有 OA `layout` 只读提取真实金属、过孔、端口与护环回填工作台；
 4. **生成 Virtuoso 版图** — 按原件只读保护原则导出 OA 蓝图、生成受控副本并串联 Calibre 签核；下方支持勾选 **「独立 Agent 复核网页与实版」**，自动启用生成前（Round-1 网页版图）+ 生成后（Round-2 实片与签核报告）的双审闭环。
 
-![Virtuoso Floorplan v1.1.0：原理图联动、Guard Ring 与多层走线叠加、图层过滤及四项协作开关](docs/demo.png)
+![Virtuoso Floorplan v1.2.0：原理图联动、Guard Ring 与多层走线叠加、图层过滤及四项协作开关](docs/demo.png)
 
-> **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从 Virtuoso Bridge 连接、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
+> **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从内置 CIW 通道一行 `load(...)` 连通、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
 
-## v1.1.0 核心能力与改版亮点
+## v1.2.0 核心能力与改版亮点
+
+- **内置零依赖 / 零端口 / 零调度槽位 CIW 通道（`fp_link`）**：不再强制安装任何第三方桥接仓库！基于 Cadence 公开标准 SKILL API（`ipcGetPid` / `ipcBeginProcess` / `errsetstring`）与 POSIX `/bin/sh` 实现私有目录（`0700`）原子邮箱通信——**无需开放 TCP 端口、无需 SSH 隧道、在 LSF/Slurm 集群下占用 0 个额外计算槽位**（满槽照常连通），且天然兼容 `csh`/`tcsh`/`bash` 登录 shell 与无 Python 的计算节点。仍向下兼容 `--connection`（`virtuoso-bridge-lite`）和自定义 `--adapter`。
 
 - **开局即建受控工作副本（全程同副本、不切端口）**：`floorplan.py capture --create-replica`（或 `prepare-replica`）在选定 `TOP` 时即告知用户并在同库克隆 `<TOP>_<agent>` 副本（原件严格只读），后续补 dummy、改原理图、布线与生成 OA 都在同一副本与同一网页端口连贯完成。
 - **提前绑定 DRC / LVS / Antenna / PEX Rulefile 与工艺金属规则**：`profile.json` 支持 `signoff` 与 `metal_rules` 配置段，随工作区持久化至 `dist/signoff-config.json`，`audit-routing` 与 `oa-blueprint` 自动继承，避免落片时才临时找规则文件。
@@ -29,11 +31,11 @@
   - `scripts/oa_workflow.py`：原件只读保护命名（`<orig>_<agent>`）、Web→OA 坐标蓝图导出、Calibre 5/6 步签核清单与独立双审包。
 - **多 AI 助手兼容**：解除单一宿主限制，`bridge.py` 支持 `FLOORPLAN_CHAT_ID` / `CODEX_THREAD_ID` / `ANTIGRAVITY_CONVERSATION_ID` / `CLAUDE_SESSION_ID` / `--chat-id` 与 `--agent-name`。
 
-## 安装与前置依赖
+## 安装与快速连通（单仓库开箱即用）
 
 ### 1. 安装本插件（Virtuoso Floorplan）
 
-**在 Codex 中安装**：下载仓库或解压源码包，从包含本 README 的目录运行：
+**在 Codex 中安装**：克隆本仓库，从包含本 README 的目录运行：
 
 ```sh
 git clone https://github.com/BlackieOnly/virtuoso-floorplan.git
@@ -44,25 +46,26 @@ codex plugin add virtuoso-floorplan@analog-layout-tools
 
 **在 Antigravity / Claude Code / 其他 Agent 中使用**：直接克隆上述仓库并加载 [SKILL.md](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) 与 `plugins/virtuoso-floorplan/scripts/`；绑定队列时使用 `--chat-id <会话ID> --agent-name Antigravity`（或设置环境变量 `FLOORPLAN_CHAT_ID`、`FLOORPLAN_AGENT_NAME`）。
 
-### 2. 安装前置桥接工具：`virtuoso-bridge-lite`（在线连接 Virtuoso 必需）
+### 2. 三步连通 Cadence Virtuoso（内置 `fp_link`，无需第三方桥接）
 
-本插件的**在线模式**（自动克隆副本、只读采集原理图、反向导入已有 OA layout、生成受控 Virtuoso 版图）依赖开源桥接工具 **[Arcadia-1/virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)**（[官方文档](https://virtuoso-bridge.tokenzhang.com/guide/) / [中文文档](https://virtuoso-bridge.tokenzhang.com/guide/?lang=zh)）。
-
-可直接按以下命令一并下载并初始化 `virtuoso-bridge-lite`：
+只要本机能通过普通 `ssh` 访问登录节点（或直接挂载了服务器共享目录），且 Virtuoso 计算节点与登录节点共享 `$HOME` / 项目盘：
 
 ```sh
-git clone https://github.com/Arcadia-1/virtuoso-bridge-lite.git
-cd virtuoso-bridge-lite
-# 推荐使用 uv（也可使用 python -m venv .venv && pip install -e .）
-uv venv .venv && source .venv/bin/activate
-uv pip install -e .
+cd plugins/virtuoso-floorplan
+# 第 1 步：生成并上传 fp_link.il 到你的服务器私有目录（权限 0700）
+python scripts/floorplan.py link-init --remote-dir /home/<user>/.fp_link --ssh <your-eda-host>
 
-virtuoso-bridge init user@host   # 按提示写入 ~/.virtuoso-bridge/.env
-virtuoso-bridge start            # 准备桥接并按终端提示在目标 Virtuoso CIW 中执行 load("...")
-virtuoso-bridge status           # 确认桥接就绪
+# 第 2 步：在你的专用 Virtuoso CIW 粘贴上面打印的那一行：
+#   load("/home/<user>/.fp_link/fp_link.il")
+# CIW 会输出：[fp-link] Ready: PID=<PID> host=<node> dir=...
+
+# 第 3 步：验证实时 PID 握手（0 端口、0 LSF/Slurm 额外槽位）
+python scripts/floorplan.py link-status --mailbox /home/<user>/.fp_link --pid <PID> --ssh <your-eda-host>
 ```
 
-> **仅体验演示或离线使用？** 如果暂时不连接 Virtuoso，不需要安装 `virtuoso-bridge-lite`：可以直接跑下方的内置 `demo`，或通过 `floorplan.py export-script` 导出只读 SKILL 脚本在 CIW 手动运行后离线导入。若你的服务器采用 LSF/Slurm 等专用集群拓扑，也可按 [GUIDE.md](plugins/virtuoso-floorplan/GUIDE.md) 接入自定义适配器。
+> **也支持其他接入方式**：
+> - **离线体验**：不连 Virtuoso 也能直接跑下方内置 `demo`，或用 `floorplan.py export-script` 离线导出 TSV 导入；
+> - **可选兼容第三方桥接**：若你本机已经配置了 [Arcadia-1/virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite) 或自定义集群适配器，继续通过 `--connection <profile>` / `--adapter <module:factory>` 无缝复用即可（详见 [GUIDE.md](plugins/virtuoso-floorplan/GUIDE.md)）。
 
 ## 两分钟体验
 
@@ -101,7 +104,7 @@ node tests/browser.cjs
 
 ## 致谢（Acknowledgements）
 
-- **[virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)**（`Arcadia-1/virtuoso-bridge-lite`，MIT License）：本插件在线连接 Cadence Virtuoso CIW、进行只读原理图采集、已有 OA 版图反向导入及受控版图回写所依赖的默认桥接方案。感谢原作者开源提供稳定简洁的 Virtuoso 桥接协议与客户端实现！
+- **[virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)**（`Arcadia-1/virtuoso-bridge-lite`，MIT License）：本插件早期版本曾以该项目作为默认 Virtuoso 桥接方案，现已内置零依赖邮箱通道 `fp_link` 供单仓库开箱即用，同时继续保留 `--connection` 接口向下兼容 `virtuoso-bridge-lite`。感谢原作者在开源模拟 IC Agent 桥接生态中的开创性工作！
 
 ## 许可证与免责声明（License & Disclaimer）
 

@@ -245,6 +245,96 @@ class Workflow(unittest.TestCase):
         rm = bp["abutment"]["resistorGroups"][0]["members"]
         self.assertAlmostEqual(abs(rm[1]["oaAlignedCenter"][1] - rm[0]["oaAlignedCenter"][1]), 1.25, places=3)
 
+    def test_v1_2_builtin_mailbox_ciw_link(self):
+        import threading
+        import time
+        import fp_link
+
+        # 1. Verify SKILL generation & link-init CLI
+        il_out = self.root / "fp_link.il"
+        info = fp_link.deploy_ciw_skill("/home/demo_user/.fp_link", out=il_out)
+        self.assertEqual(info["ciw_load_command"], 'load("/home/demo_user/.fp_link/fp_link.il")')
+        skill_text = il_out.read_text(encoding="utf-8")
+        self.assertIn("ipcBeginProcess", skill_text)
+        self.assertIn("errsetstring", skill_text)
+        self.assertIn("ipcGetPid", skill_text)
+        self.assertIn("fpLinkStop", skill_text)
+
+        # 2. Spin up a simulated local CIW mailbox session (PID 42424)
+        mb_root = self.root / "mb_root"
+        sess = mb_root / "fp_ciw_42424"
+        (sess / "inbox").mkdir(parents=True)
+        (sess / "outbox").mkdir(parents=True)
+        (sess / "session.json").write_text(
+            json.dumps({"protocol": "fp-mailbox-v1", "pid": 42424, "host": "simhost", "cwd": "/work", "dir": str(sess)}),
+            encoding="utf-8",
+        )
+        stop_ev = threading.Event()
+        seen_payloads = []
+
+        def fake_ciw_loop():
+            while not stop_ev.is_set():
+                for req in sorted((sess / "inbox").glob("*.req")):
+                    req_id = req.stem
+                    code = req.read_text(encoding="utf-8").strip()
+                    req.unlink()
+                    seen_payloads.append(code)
+                    if code == "ipcGetPid()":
+                        ok, val, err = 1, "42424", ""
+                    elif code == "1+2":
+                        ok, val, err = 1, "3", ""
+                    elif "BOOM" in code:
+                        ok, val, err = 0, "", '("Error: simulated BOOM")'
+                    else:
+                        ok, val, err = 1, '("REPLICA_OK" "demo" "receiver_fp" ("schematic"))', ""
+                    resp = (
+                        f"FP_LINK_V1\nOK {ok}\nPID 42424\n"
+                        f"VAL_BEGIN {req_id}\n{val}\nVAL_END {req_id}\n"
+                        f"ERR_BEGIN {req_id}\n{err}\nERR_END {req_id}\n"
+                    )
+                    tmp = sess / "outbox" / f"{req_id}.tmp"
+                    tmp.write_text(resp, encoding="utf-8")
+                    tmp.replace(sess / "outbox" / f"{req_id}.res")
+                time.sleep(0.05)
+
+        t = threading.Thread(target=fake_ciw_loop, daemon=True)
+        t.start()
+        try:
+            with fp_link.MailboxClient(mb_root, pid=42424, mount=mb_root, poll_interval=0.05) as client:
+                sessions = client.list_sessions()
+                self.assertEqual(len(sessions), 1)
+                self.assertEqual(sessions[0]["pid"], 42424)
+                self.assertEqual(client.handshake_virtuoso_pid(timeout=5.0), 42424)
+
+                res_ok = client.execute_skill("1+2", timeout=5.0)
+                self.assertTrue(res_ok.ok)
+                self.assertEqual(res_ok.output, "3")
+                self.assertEqual(res_ok.pid, 42424)
+
+                res_err = client.execute_skill('error("BOOM")', timeout=5.0)
+                self.assertFalse(res_err.ok)
+                self.assertTrue(any("BOOM" in e for e in res_err.errors))
+
+            # 3. Verify floorplan.py CLI link-status & eval-skill with PID check
+            st_proc = subprocess.run(
+                [sys.executable, str(PLUGIN / "scripts/floorplan.py"), "link-status", "--mailbox", str(mb_root), "--mailbox-mount", str(mb_root), "--pid", "42424"],
+                capture_output=True, text=True, check=True,
+            )
+            st_json = json.loads(st_proc.stdout)
+            self.assertTrue(st_json["live"]["ok"])
+            self.assertEqual(st_json["live"]["pid"], 42424)
+
+            ev_proc = subprocess.run(
+                [sys.executable, str(PLUGIN / "scripts/floorplan.py"), "eval-skill", "--mailbox", str(mb_root), "--mailbox-mount", str(mb_root), "--pid", "42424", "--code", "1+2"],
+                capture_output=True, text=True, check=True,
+            )
+            ev_json = json.loads(ev_proc.stdout)
+            self.assertTrue(ev_json["ok"])
+            self.assertEqual(ev_json["output"], "3")
+        finally:
+            stop_ev.set()
+            t.join(timeout=2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

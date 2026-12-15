@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "virtuoso-floorplan",
-  "version": "1.1.0",
-  "description": "Hierarchical Virtuoso schematic-linked floorplanning, multi-layer routing & guard-ring overlay, existing OA layout reverse-import, DRC pre-checking, and Virtuoso OA generation with optional independent dual-agent review.",
+  "version": "1.2.0",
+  "description": "Standalone Virtuoso schematic-linked floorplanning workbench with built-in zero-port/zero-slot CIW mailbox link, multi-layer routing & guard-ring overlay, OA layout reverse-import, DRC pre-checking, and abutment-calibrated OA generation with dual-agent review.",
   "extensions": {
     "com.openai": {
       "interface": {
