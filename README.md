@@ -41,8 +41,12 @@
 
 ![点击走线与右侧电路原理图双向高亮联动](docs/05_routing_highlight.png)
 
-### 4. 生成真实 Virtuoso OA 版图
-结合真实 PDK PCell 1:1 尺寸与端口标定，点击 **生成 Virtuoso 版图** 后直接写入受控副本的真实 OA `layout`（原件严格只读未动，网页与实片几何 1:1 对应），并可串联 Calibre DRC / LVS / Antenna / PEX 签核流程：
+### 4. 生成真实 Virtuoso OA 版图（支持独立 Subagent 双审复核）
+结合真实 PDK PCell 1:1 尺寸与端口标定，点击 **生成 Virtuoso 版图** 后直接写入受控副本的真实 OA `layout`（原件严格只读未动，网页与实片几何 1:1 对应），并串联 Calibre DRC / LVS / Antenna / PEX 签核流程。
+
+同时，按钮下方提供 **「独立 Agent 复核网页与实版」** 勾选项：勾选后会自动拉起独立的审核 Subagent 执行两轮双审闭环——**第一轮（落片前）**复核网页布局对称性、匹配重心、贴合与预检结果，**第二轮（落片后）**复核生成的真实 OA 版图与 Calibre DRC/LVS/ANT/PEX 签核报告，避免单一 Agent 既当执行又当裁判：
+
+<img src="docs/06a_independent_review_toggle.png" alt="独立 Agent 复核网页与实版勾选项" width="420" />
 
 ![在 Cadence Virtuoso 中生成的 1:1 真实 OA 版图实拍](docs/06_virtuoso_layout.png)
 
