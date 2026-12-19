@@ -139,9 +139,48 @@ async function main() {
       return JSON.parse(localStorage[key])["demo/input_pair"].RD;
     });
     assert.deepEqual(pose, [45, 10, 0]);
+
+    // 8. Verify v1.3.1 planHash invalidates stale localStorage drafts even when edition string is unchanged
+    const stFile = path.join(tmp, "st_v131.json");
+    execFileSync("node", [path.join(root, "scripts/engine.js"), work, "dump-baseline", stFile], { env });
+    const stObj = JSON.parse(fs.readFileSync(stFile, "utf8"));
+    stObj.masters["demo/input_pair"].RD = [62, 14, 0];
+    fs.writeFileSync(stFile, JSON.stringify(stObj));
+    const exp1 = JSON.parse(execFileSync("node", [path.join(root, "scripts/engine.js"), work, "export", stFile, path.join(work, "dist/physical-plan.js"), "-", "fixed-ed"], { env, encoding: "utf8" }));
+    assert.ok(exp1.planHash && exp1.planHash.length === 12);
+    await page.goto(url + "?reexport1#instance=receiver/A/RD");
+    // Simulate a manual localStorage draft under fixed-ed + exp1.planHash
+    const key1 = await page.evaluate(() => {
+      const k = Object.keys(localStorage).find(x => x.includes(":fixed-ed:"));
+      const val = JSON.parse(localStorage[k] || "null");
+      return { k, val };
+    });
+    // Now re-export a DIFFERENT RD pose under the EXACT SAME edition string "fixed-ed"
+    stObj.masters["demo/input_pair"].RD = [75, 18, 0];
+    fs.writeFileSync(stFile, JSON.stringify(stObj));
+    const exp2 = JSON.parse(execFileSync("node", [path.join(root, "scripts/engine.js"), work, "export", stFile, path.join(work, "dist/physical-plan.js"), "-", "fixed-ed"], { env, encoding: "utf8" }));
+    assert.notEqual(exp2.planHash, exp1.planHash);
+    // Write a stale draft under the old planHash key and reload; browser MUST show new RD=(75,18), NOT stale draft!
+    await page.evaluate(({ rev, h1 }) => {
+      const staleKey = `virtuoso-floorplan:layout:${rev}:fixed-ed:${h1}`;
+      localStorage.setItem(staleKey, JSON.stringify({ "demo/input_pair": { RD: [11, 11, 0] } }));
+    }, { rev: stObj.revision, h1: exp1.planHash });
+    await page.goto(url + "?reexport2#instance=receiver/A");
+    await page.locator("#auto").click();
+    await page.locator("#requestStatus").filter({ hasText: /已排队/ }).waitFor();
+    const job6 = worker("wait", "--seconds", "0");
+    assert.equal(job6.snapshot.planHash, exp2.planHash);
+    const rdAfter = job6.snapshot.blocks.find(b => b.path.endsWith("/RD"));
+    assert.equal(rdAfter.x, 75);
+    assert.equal(rdAfter.y, 18);
+    const ans6 = path.join(tmp, "answer6.json");
+    fs.writeFileSync(ans6, JSON.stringify({ moves: [], reason: "已核验新版 planHash" }));
+    assert.equal(worker("reply", job6.id, job6.claim, "--file", ans6).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /已核验新版 planHash/ }).waitFor();
+
     assert.equal(worker("release").bound, false);
     assert.deepEqual(errors, []);
-    console.log("Passed v1.0.0 full browser regression: routing overlay, layer filters, net trace, all 4 actions, independentReview toggle, shared placement, and release.");
+    console.log("Passed v1.3.1 full browser regression: routing overlay, layer filters, net trace, all 4 actions, independentReview toggle, planHash cache isolation, shared placement, and release.");
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

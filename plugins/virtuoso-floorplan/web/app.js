@@ -254,8 +254,20 @@
   const dims=(w,h)=>fmt(w,2)+" × "+fmt(h,2)+" µm";
   const areaText=a=>a>=1e6 ? fmt(a/1e6,3)+" mm²" : fmt(a,1)+" µm²";
   const theme=n=>F.kinds[n.kind];
+  function planFingerprint(plan) {
+    if(!plan || !plan.masters || !Object.keys(plan.masters).length) return "";
+    if(typeof plan.planHash==="string" && plan.planHash.trim()) return plan.planHash.trim();
+    let h=2166136261>>>0;
+    for(const m of Object.keys(plan.masters).sort()) {
+      const slots=plan.masters[m] || {};
+      const chunk=m+"="+Object.keys(slots).sort().map(id=>id+":"+(slots[id]||[]).join(",")).join(";");
+      for(let i=0;i<chunk.length;i++){h^=chunk.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}
+    }
+    return h.toString(16).padStart(8,"0");
+  }
   const editionTag=physicalPlan?.edition || review.edition || "1";
-  const key="virtuoso-floorplan:layout:"+data.revision+(physicalPlan?":"+editionTag:"");
+  const planHashTag=planFingerprint(physicalPlan);
+  const key="virtuoso-floorplan:layout:"+data.revision+(physicalPlan?":"+editionTag+(planHashTag?":"+planHashTag:""):"");
   const expanded=new Set([root.path]);
   let current=root, selected=root, cam=null, drag=null, history=[], message="";
   const guidance=$("guidance"), drafts=new Map();
@@ -723,7 +735,7 @@
         bounds:bounds(),selected:[...chosen].map(n=>n.path),blocks,
         userGuidance:guidance.value,dummyDevices,
         hasRouting:Boolean(rt),routingSummary:rt?.summary || null,
-        planEdition:editionTag,review:PlacementReview.inspect(blocks,physicalPlan?.notes?.[current.master] ?? review.notes[current.master],dummyDevices),
+        planEdition:editionTag,planHash:planHashTag || null,review:PlacementReview.inspect(blocks,physicalPlan?.notes?.[current.master] ?? review.notes[current.master],dummyDevices),
         overlaps:[...nodes].map(n=>n.path),overlapPairs:pairs,
         matchGroups:P.matchReview(current),collisionLeaves:collisionGeometry(current),intent:PlacementReview.intent
       };

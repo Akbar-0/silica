@@ -1,4 +1,4 @@
-# 连接、工艺与全流程手册（v1.2.0）
+# 连接、工艺与全流程手册（v1.3.1）
 
 > 想看面向工程师的端到端操作步骤与对话框话术模板（含内置零依赖 `fp_link` 接入、开局建受控副本、提前指定 DRC/LVS rulefile、四大网页按钮与独立 Agent 双审闭环），请先阅读 [完整用户操作手册](../../docs/USER_MANUAL.md)。
 
@@ -110,6 +110,12 @@ python scripts/bridge.py --work workspaces/my_top --chat-id my-session wait --se
 
 ```sh
 python scripts/floorplan.py oa-blueprint --work workspaces/my_top --master mylib/my_block_codex --snapshot request_snapshot.json --out oa_blueprint.json --agent-tag codex
+
+# 生成通用 Calibre SVRF 模板与 POSIX 批处理脚本（自动校验 threads <= max_threads）
+python scripts/floorplan.py signoff-prep --work workspaces/my_top --cell my_block_codex --gds /project/me/my_block_codex.gds --cdl /project/me/my_block_codex.cdl --out-dir signoff_run --stages drc,antenna,lvs --threads 2 --scheduler bsub --remote-dir /project/me/signoff_run
+
+# 自动解析 Calibre DRC / Antenna / LVS / ERC / PEX 报告为结构化 JSON（--strict 在未全过时返回非 0）
+python scripts/floorplan.py signoff-parse --dir signoff_run --out signoff_report.json
 ```
 
 当网页中勾选 **「独立 Agent 复核网页与实版」**（`independentReview: true`）时，建议严格执行两轮独立复核：

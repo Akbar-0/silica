@@ -3,7 +3,7 @@ name: virtuoso-floorplan
 description: 从用户指定的 Cadence Virtuoso 实例构建受控工作副本与混合信号版图工作台，支持原理图双向联动、多层布线与 Guard Ring 叠加、已有 OA 版图反向导入、递归 DRC 预检，以及带原生节距贴合校准与可选独立 Agent 双审闭环的 Virtuoso 版图生成。
 ---
 
-# Virtuoso Floorplan `v1.3.0`
+# Virtuoso Floorplan `v1.3.1`
 
 工具脚本位于本文件相对路径 `../../scripts/`。内置零依赖、零端口、零调度槽位 CIW 邮箱通道 [fp_link.py](../../scripts/fp_link.py)，无需第三方桥接仓库即可直连 Virtuoso CIW。用户工作区建在项目设计目录或用户指定的本地路径，插件安装目录仅作只读代码来源。完整 CLI 参见 [连接、工艺与全流程手册](../../GUIDE.md)，面向用户的端到端操作说明见 [用户操作手册](../../../../docs/USER_MANUAL.md)。
 
@@ -40,7 +40,7 @@ description: 从用户指定的 Cadence Virtuoso 实例构建受控工作副本�
 
 ### 动作 D：`action == "generate_oa"`（生成 Virtuoso 版图）
 - **严格 1:1 实测坐标 + 真实器件端口对接（严禁坐标缩放/硬编码平移贴规划线）**：将本次收到的实时 `snapshot` 存盘，**必须通过 `floorplan.py oa-blueprint --work WORK --master MASTER --snapshot snapshot.json --out oa_blueprint.json` 导出蓝图**，核验 `calibrationAudit.isStrictOneToOne == true`（`maxSizeMismatchUm <= 0.05`）。实例化 PCell 时严格按 1:1 `oaBbox`/`oaAlignedCenter` 摆放，并按蓝图中的 `oaTerminals` 完成真实器件级端口连接（MOS `POLY1`/`DIFF` + `CONT`/`M1`/`VIA`、电阻 `M1` `PLUS`/`MINUS`、MIM 电容 `M6` `PLUS` 与 `M5` `MINUS` 无短路直连、GuardRing 与电源实连）。
-- **原件只读保护与真实 Calibre 签核硬门禁**：仅写入受控副本 `<orig>_<agent>`（确保 `0 .cdslck`）。**必须使用 `signoffConfig` 中的真实 rulefile 在服务器运行 Calibre DRC 与 LVS（严格遵守集群线程上限）并如实回报 DRC/LVS 结果**；未跑 Calibre 绝不能宣称通过签核。
+- **原件只读保护与真实 Calibre 签核硬门禁**：仅写入受控副本 `<orig>_<agent>`（确保 `0 .cdslck`）。**必须使用 `signoffConfig` 中的真实 rulefile 在服务器运行 Calibre DRC 与 LVS（严格遵守集群线程上限）并如实回报 DRC/LVS 结果**；可通过内置 `floorplan.py signoff-prep` 一键生成便携 SVRF 模板与 POSIX 批处理脚本（自动校验 `threads <= max_threads`），跑完后用 `floorplan.py signoff-parse` 自动解析 `.summary` / `.lvs.report` / `.erc.summary` / `.pex.report` 结构化结果；未跑 Calibre 绝不能宣称通过签核。
 - **若 `actionOptions.independentReview == true`（独立 Agent 复核网页与实版）**：
   1. **Round-1 网页预审**：写 OA 前将网页高清图（`render_layout.py --routing`）、`engine.js` 量化报告与 `check_routing.js` 结果交给独立 Agent 审完并闭环全部 P0；
   2. **OA 实片生成与签核**：落片并执行 Calibre Main DRC、Antenna DRC、LVS、显式电源 ERC、xRC PEX，核验 `0 .cdslck` 与原件零改动；

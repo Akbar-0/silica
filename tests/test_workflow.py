@@ -453,6 +453,170 @@ class Workflow(unittest.TestCase):
         self.assertIn("PLUS", bp["blocks"][0]["oaTerminals"])
         self.assertEqual(bp["blocks"][0]["oaTerminals"]["PLUS"][0]["layer"], "METAL6")
 
+    def test_v1_3_1_plan_hash_rotated_render_and_calibre_signoff(self):
+        import calibre_signoff
+
+        floorplan.publish(self.work, self.demo / "hierarchy.tsv", self.demo / "graphics.tsv", "demo", "receiver", self.profile, routing_seed=self.demo_routing)
+        state_file = self.root / "state_v131.json"
+        st = fp_lib.dump_baseline(self.work, state_file)
+
+        # 1. planHash changes whenever exported masters change, even under identical edition string
+        exp1 = fp_lib.export_physical_plan(self.work, state_file, edition="same-edition")
+        self.assertIn("planHash", exp1)
+        self.assertEqual(len(exp1["planHash"]), 12)
+        phys1 = fp_lib.load_js_object(self.work / "dist/physical-plan.js")
+        self.assertEqual(phys1["planHash"], exp1["planHash"])
+
+        # Re-exporting identical state yields identical planHash
+        exp1_dup = fp_lib.export_physical_plan(self.work, state_file, edition="same-edition")
+        self.assertEqual(exp1_dup["planHash"], exp1["planHash"])
+
+        # Mutate a block & rotate submodule receiver/A (demo/input_pair) by 90 deg (o=1) in parent demo/receiver
+        rep_pair_before = fp_lib.report_module(self.work, "demo/input_pair", state_file)
+        w0, h0 = rep_pair_before["bbox"]["w"], rep_pair_before["bbox"]["h"]
+        # Ensure asymmetric submodule bbox so a 90-deg swap is unambiguous
+        self.assertNotAlmostEqual(w0, h0, places=2)
+
+        st["masters"]["demo/input_pair"]["RD"][0] += 5.0
+        st["masters"]["demo/receiver"]["A"][2] = 1
+        # Keep B clear of rotated A so zero-overlap gate passes
+        st["masters"]["demo/receiver"]["B"][0] += 30.0
+        state_file.write_text(json.dumps(st, indent=2), encoding="utf-8")
+
+        exp2 = fp_lib.export_physical_plan(self.work, state_file, edition="same-edition")
+        self.assertNotEqual(exp2["planHash"], exp1["planHash"])
+
+        # 2. Rotated submodule report & render MUST preserve unrotated local w/h (not swapped!)
+        rep_pair_rot = fp_lib.report_module(self.work, "demo/input_pair", state_file)
+        expected_w = max(b["x"] + b["w"] for b in rep_pair_rot["blocks"] if b["w"] > 0) - min(b["x"] for b in rep_pair_rot["blocks"] if b["w"] > 0)
+        expected_h = max(b["y"] + b["h"] for b in rep_pair_rot["blocks"] if b["h"] > 0) - min(b["y"] for b in rep_pair_rot["blocks"] if b["h"] > 0)
+        self.assertAlmostEqual(rep_pair_rot["bbox"]["w"], expected_w, places=2)
+        self.assertAlmostEqual(rep_pair_rot["bbox"]["h"], expected_h, places=2)
+        self.assertGreater(rep_pair_rot["bbox"]["w"], rep_pair_rot["bbox"]["h"])
+
+        png_rot = self.root / "pair_rotated_parent.png"
+        rend_rep = render_layout.render_module(self.work, "demo/input_pair", png_rot, state_path=state_file, show_routing=True)
+        self.assertAlmostEqual(rend_rep["bbox"]["w"], expected_w, places=2)
+        self.assertAlmostEqual(rend_rep["bbox"]["h"], expected_h, places=2)
+        self.assertTrue(png_rot.exists() and png_rot.stat().st_size > 10_000)
+
+        # 3. Generic Calibre signoff script generator & thread-cap guard
+        signoff_dir = self.root / "signoff_run"
+        with self.assertRaises(ValueError):
+            calibre_signoff.generate_signoff_bundle(
+                out_dir=signoff_dir,
+                cell="receiver_ai",
+                gds_path="/proj/receiver_ai.gds",
+                cdl_path="/proj/receiver_ai.cdl",
+                work_dir=self.work,
+                stages=["drc", "lvs"],
+                threads=9,  # exceeds demo profile max_threads=5
+            )
+
+        prep_proc = subprocess.run(
+            [
+                sys.executable, str(PLUGIN / "scripts/floorplan.py"), "signoff-prep",
+                "--work", str(self.work),
+                "--cell", "receiver_ai",
+                "--gds", "/proj/receiver_ai.gds",
+                "--cdl", "/proj/receiver_ai.cdl",
+                "--out-dir", str(signoff_dir),
+                "--stages", "drc,antenna,lvs,pex",
+                "--threads", "2",
+                "--scheduler", "bsub",
+                "--remote-dir", "/proj/signoff_run",
+            ],
+            capture_output=True, text=True, check=True,
+        )
+        mf = json.loads(prep_proc.stdout)
+        self.assertEqual(mf["stages"], ["drc", "antenna", "lvs", "pex"])
+        self.assertEqual(mf["threads"], 2)
+        self.assertEqual(mf["maxThreads"], 5)
+        self.assertIn("bsub -n 2", mf["submitCommand"])
+        # Verify strict LF endings in generated SVRF and shell scripts
+        for fname in ("run_drc.svrf", "run_antenna.svrf", "run_lvs.svrf", "run_pex.svrf", "run_signoff.sh"):
+            raw_bytes = (signoff_dir / fname).read_bytes()
+            self.assertNotIn(b"\r\n", raw_bytes)
+
+        # 4. Generic Calibre report parser: failing run (--strict exits non-zero) then clean run (overallPass=True)
+        (signoff_dir / "receiver_ai.drc.summary").write_text(
+            "TOTAL DRC RuleChecks Executed:  120\n"
+            "TOTAL DRC Results Generated:    3 (7)\n"
+            "RULECHECK M1.S.1 ............... TOTAL Result Count = 2 (5)\n"
+            "RULECHECK VIA1.S.1 ............. TOTAL Result Count = 1 (2)\n",
+            encoding="utf-8",
+        )
+        (signoff_dir / "receiver_ai.ant.summary").write_text(
+            "TOTAL DRC RuleChecks Executed:  24\n"
+            "TOTAL DRC Results Generated:    0 (0)\n",
+            encoding="utf-8",
+        )
+        (signoff_dir / "receiver_ai.lvs.report").write_text(
+            "OVERALL COMPARISON RESULTS\n"
+            "  #   #    INCORRECT\n"
+            "CELL SUMMARY\n"
+            "  Ports:         10    12\n"
+            "  Nets:          40    42\n"
+            "  Instances:     80    80\n"
+            "  Property Errors: 2\n",
+            encoding="utf-8",
+        )
+        (signoff_dir / "receiver_ai.erc.summary").write_text(
+            "TOTAL ERC RuleChecks Executed:  10\n"
+            "TOTAL ERC Results Generated:    1 (1)\n"
+            "RULECHECK floating.nwell ....... TOTAL Result Count = 1 (1)\n",
+            encoding="utf-8",
+        )
+        (signoff_dir / "receiver_ai.pex.report").write_text(
+            "PEX Extraction Completed\nTotal Resistors: 1200\nTotal Capacitors: 3400\n",
+            encoding="utf-8",
+        )
+
+        bad_proc = subprocess.run(
+            [sys.executable, str(PLUGIN / "scripts/floorplan.py"), "signoff-parse", "--dir", str(signoff_dir), "--strict"],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(bad_proc.returncode, 0)
+        bad_rep = json.loads(bad_proc.stdout)
+        self.assertFalse(bad_rep["overallPass"])
+        self.assertEqual(bad_rep["stages"]["drc"]["totalHier"], 3)
+        self.assertEqual(bad_rep["stages"]["drc"]["totalFlat"], 7)
+        self.assertEqual(bad_rep["stages"]["drc"]["rules"][0]["rule"], "M1.S.1")
+        self.assertTrue(bad_rep["stages"]["antenna"]["passed"])
+        self.assertEqual(bad_rep["stages"]["lvs"]["status"], "INCORRECT")
+        self.assertEqual(bad_rep["stages"]["lvs"]["propertyErrors"], 2)
+        self.assertEqual(bad_rep["stages"]["erc"]["totalFlat"], 1)
+        self.assertEqual(bad_rep["stages"]["pex"]["resistors"], 1200)
+
+        # Now replace failing reports with clean results and verify overallPass=True with --strict exit 0
+        (signoff_dir / "receiver_ai.drc.summary").write_text(
+            "TOTAL DRC RuleChecks Executed:  120\n"
+            "TOTAL DRC Results Generated:    0 (0)\n",
+            encoding="utf-8",
+        )
+        (signoff_dir / "receiver_ai.lvs.report").write_text(
+            "OVERALL COMPARISON RESULTS\n"
+            "  #   #    CORRECT\n"
+            "CELL SUMMARY\n"
+            "  Ports:         12    12\n"
+            "  Nets:          42    42\n"
+            "  Instances:     80    80\n",
+            encoding="utf-8",
+        )
+        (signoff_dir / "receiver_ai.erc.summary").write_text(
+            "TOTAL ERC RuleChecks Executed:  10\n"
+            "TOTAL ERC Results Generated:    0 (0)\n",
+            encoding="utf-8",
+        )
+        ok_proc = subprocess.run(
+            [sys.executable, str(PLUGIN / "scripts/floorplan.py"), "signoff-parse", "--dir", str(signoff_dir), "--strict"],
+            capture_output=True, text=True, check=True,
+        )
+        ok_rep = json.loads(ok_proc.stdout)
+        self.assertTrue(ok_rep["overallPass"])
+        self.assertEqual(ok_rep["stages"]["lvs"]["status"], "CORRECT")
+        self.assertTrue(ok_rep["stages"]["lvs"]["ports"]["matched"])
+
 
 if __name__ == "__main__":
     unittest.main()

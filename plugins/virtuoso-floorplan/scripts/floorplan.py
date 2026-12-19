@@ -1,8 +1,9 @@
-"""Create and operate a portable Virtuoso Floorplan v1.3.0 workspace:
+"""Create and operate a portable Virtuoso Floorplan v1.3.1 workspace:
 built-in zero-port/zero-slot NFS mailbox CIW link (no third-party bridge required),
 copy-on-write replica, real PDK PCell 1:1 bBox/terminal/plate calibration (calibrate-pcells),
 atomic profile rebuild (rebuild-profile), schematic capture/import, reverse-import OA layouts,
-recursive DRC + device-plate + open-net/floating-drop audit, render PNGs, and 1:1 OA blueprints.
+recursive DRC + device-plate + open-net/floating-drop audit, render PNGs, 1:1 OA blueprints,
+and portable Calibre signoff deck generation & report parsing (signoff-prep / signoff-parse).
 """
 import argparse
 from datetime import datetime
@@ -18,6 +19,7 @@ import sys
 from uuid import uuid4
 
 import build_model
+import calibre_signoff
 import extract
 import fp_link
 import oa_workflow
@@ -470,6 +472,35 @@ def main():
     cp.add_argument("--ssh")
     cp.add_argument("--ssh-config", type=Path)
 
+    sp = sub.add_parser("signoff-prep", help="generate portable Calibre SVRF decks and POSIX runner script")
+    sp.add_argument("--out-dir", required=True, type=Path)
+    sp.add_argument("--cell", required=True)
+    sp.add_argument("--lib")
+    sp.add_argument("--gds", required=True)
+    sp.add_argument("--cdl")
+    sp.add_argument("--work", type=Path)
+    sp.add_argument("--profile", type=Path)
+    sp.add_argument("--stages", default="drc,antenna,lvs")
+    sp.add_argument("--threads", type=int, default=1)
+    sp.add_argument("--max-threads", type=int)
+    sp.add_argument("--scheduler", choices=("local", "bsub", "slurm"), default="local")
+    sp.add_argument("--remote-dir")
+    sp.add_argument("--queue")
+    sp.add_argument("--drc-rules")
+    sp.add_argument("--antenna-rules")
+    sp.add_argument("--lvs-rules")
+    sp.add_argument("--pex-rules")
+
+    sr = sub.add_parser("signoff-parse", help="parse Calibre DRC/Antenna/LVS/ERC/PEX reports into structured JSON")
+    sr.add_argument("--dir", type=Path)
+    sr.add_argument("--drc", type=Path)
+    sr.add_argument("--antenna", type=Path)
+    sr.add_argument("--lvs", type=Path)
+    sr.add_argument("--erc", type=Path)
+    sr.add_argument("--pex", type=Path)
+    sr.add_argument("--out", type=Path)
+    sr.add_argument("--strict", action="store_true")
+
     args = parser.parse_args()
     if args.mode == "demo":
         demo_dir = PLUGIN / "examples/demo"
@@ -577,6 +608,48 @@ def main():
         return
     if args.mode == "calibrate-pcells":
         calibrate_pcells(args)
+        return
+    if args.mode == "signoff-prep":
+        overrides = {
+            "drc_rules": args.drc_rules,
+            "antenna_rules": args.antenna_rules,
+            "lvs_rules": args.lvs_rules,
+            "pex_rules": args.pex_rules,
+            "max_threads": args.max_threads,
+        }
+        mf = calibre_signoff.generate_signoff_bundle(
+            out_dir=args.out_dir,
+            cell=args.cell,
+            gds_path=args.gds,
+            cdl_path=args.cdl,
+            work_dir=args.work,
+            profile_path=args.profile,
+            rules_override=overrides,
+            stages=[s for s in args.stages.split(",") if s.strip()],
+            threads=args.threads,
+            scheduler=args.scheduler,
+            remote_dir=args.remote_dir,
+            queue=args.queue,
+            lib=args.lib,
+        )
+        print(json.dumps(mf, indent=2, ensure_ascii=False))
+        return
+    if args.mode == "signoff-parse":
+        res = calibre_signoff.parse_signoff_results(
+            run_dir=args.dir,
+            drc=args.drc,
+            antenna=args.antenna,
+            lvs=args.lvs,
+            erc=args.erc,
+            pex=args.pex,
+        )
+        text = json.dumps(res, indent=2, ensure_ascii=False)
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(text + "\n", encoding="utf-8")
+        print(text)
+        if args.strict and not res["overallPass"]:
+            sys.exit(1)
         return
 
     profile = profile_at(args.profile)

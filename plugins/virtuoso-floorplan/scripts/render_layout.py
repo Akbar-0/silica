@@ -54,8 +54,23 @@ def render_module(
 
     work_dir = Path(work_dir)
     rep = fp_lib.report_module(work_dir, master, state_path)
-    bbox = rep["bbox"]
     blocks = [b for b in rep["blocks"] if b["w"] > 0 and b["h"] > 0]
+    if blocks:
+        loc_ox = min(b["x"] for b in blocks)
+        loc_oy = min(b["y"] for b in blocks)
+        loc_w = max(b["x"] + b["w"] for b in blocks) - loc_ox
+        loc_h = max(b["y"] + b["h"] for b in blocks) - loc_oy
+        bbox = {
+            "ox": round(loc_ox, 3),
+            "oy": round(loc_oy, 3),
+            "w": round(loc_w, 3),
+            "h": round(loc_h, 3),
+            "area": round(loc_w * loc_h, 2),
+            "aspect": round(loc_w / max(loc_h, 1e-6), 3),
+        }
+        rep["bbox"] = bbox
+    else:
+        bbox = rep["bbox"]
     dummies = {d["owner"]: d for d in rep["dummies"]}
 
     routing = None
@@ -209,9 +224,23 @@ def render_module(
                 ax.plot([cx, px], [cy, py], color=col, linewidth=0.7, alpha=0.45, linestyle="--", zorder=7)
             ax.scatter([cx], [cy], color=col, s=16, zorder=10, label=f"net:{net} ({len(pts)})")
 
-    pad_x, pad_y = w * 0.08, h * 0.08
-    ax.set_xlim(ox - pad_x, ox + w + pad_x)
-    ax.set_ylim(oy + h + pad_y, oy - pad_y)
+    vx0, vy0, vx1, vy1 = ox, oy, ox + w, oy + h
+    if routing:
+        for gr in routing.get("guardRings", []):
+            gx0, gy0, gx1, gy1 = gr["outer"]
+            vx0, vy0, vx1, vy1 = min(vx0, gx0), min(vy0, gy0), max(vx1, gx1), max(vy1, gy1)
+        for seg in routing.get("wires", []):
+            _, _, x0, y0, x1, y1, mw = seg[:7]
+            hw = mw * 0.5
+            vx0, vy0 = min(vx0, min(x0, x1) - hw), min(vy0, min(y0, y1) - hw)
+            vx1, vy1 = max(vx1, max(x0, x1) + hw), max(vy1, max(y0, y1) + hw)
+        for p in routing.get("ports", []):
+            vx0, vy0 = min(vx0, p["x"]), min(vy0, p["y"])
+            vx1, vy1 = max(vx1, p["x"]), max(vy1, p["y"])
+    vw, vh = max(vx1 - vx0, 1.0), max(vy1 - vy0, 1.0)
+    pad_x, pad_y = vw * 0.08, vh * 0.08
+    ax.set_xlim(vx0 - pad_x, vx1 + pad_x)
+    ax.set_ylim(vy1 + pad_y, vy0 - pad_y)
     ax.set_aspect("equal", adjustable="box")
     ax.set_xlabel("X (µm)")
     ax.set_ylabel("Y (µm) [top-down]")

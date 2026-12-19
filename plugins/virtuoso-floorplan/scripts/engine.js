@@ -1,7 +1,20 @@
 "use strict";
 // Headless floorplan state engine: dump baseline, compute metrics/HPWL/centroids, and export physical-plan.js with zero-overlap gate.
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+
+function computePlanHash(masters) {
+  const canonical = {};
+  for (const m of Object.keys(masters || {}).sort()) {
+    const slots = masters[m] || {};
+    canonical[m] = {};
+    for (const id of Object.keys(slots).sort()) {
+      canonical[m][id] = slots[id];
+    }
+  }
+  return crypto.createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 12);
+}
 
 function loadWorkspace(workDir) {
   const dist = path.resolve(workDir, "dist");
@@ -115,18 +128,37 @@ function moduleMetrics(model, masterName) {
     };
   }
 
+  // Always compute local unrotated bounding box from local child blocks so a submodule
+  // instantiated rotated (R90/R270) in its parent never reports swapped w/h.
+  let localOx = sample.ox;
+  let localOy = sample.oy;
+  let localW = sample.w;
+  let localH = sample.h;
+  if (physBlocks.length) {
+    localOx = Math.min(...physBlocks.map(b => b.x));
+    localOy = Math.min(...physBlocks.map(b => b.y));
+    localW = Math.max(...physBlocks.map(b => b.x + b.w)) - localOx;
+    localH = Math.max(...physBlocks.map(b => b.y + b.h)) - localOy;
+  } else if (typeof model.localBox === "function") {
+    const lb = model.localBox(sample);
+    localOx = lb.x;
+    localOy = lb.y;
+    localW = lb.w;
+    localH = lb.h;
+  }
+
   return {
     master: masterName,
     samplePath: sample.path,
     pins: sample.def.pins || [],
     measuredLayout: FLOORPLAN_DATA.cells[masterName].layout || null,
     bbox: {
-      ox: Math.round(sample.ox * 1000) / 1000,
-      oy: Math.round(sample.oy * 1000) / 1000,
-      w: Math.round(sample.w * 1000) / 1000,
-      h: Math.round(sample.h * 1000) / 1000,
-      area: Math.round(sample.w * sample.h * 100) / 100,
-      aspect: Math.round((sample.w / Math.max(sample.h, 1e-6)) * 1000) / 1000
+      ox: Math.round(localOx * 1000) / 1000,
+      oy: Math.round(localOy * 1000) / 1000,
+      w: Math.round(localW * 1000) / 1000,
+      h: Math.round(localH * 1000) / 1000,
+      area: Math.round(localW * localH * 100) / 100,
+      aspect: Math.round((localW / Math.max(localH, 1e-6)) * 1000) / 1000
     },
     overlaps: ov.pairs.length,
     overlapPairs: ov.pairs.slice(0, 20),
@@ -204,9 +236,11 @@ function cmdExport(workDir, statePath, outJsPath, notesPath, edition) {
   const notes = notesPath && notesPath !== "-" && fs.existsSync(notesPath)
     ? JSON.parse(fs.readFileSync(notesPath, "utf8").replace(/^\uFEFF/, ""))
     : {};
+  const planHash = computePlanHash(state);
   const payload = {
     revision: FLOORPLAN_DATA.revision,
     edition: edition || "physical-v1",
+    planHash,
     top: FLOORPLAN_DATA.top,
     masters: state,
     notes
@@ -218,6 +252,7 @@ function cmdExport(workDir, statePath, outJsPath, notesPath, edition) {
   console.log(JSON.stringify({
     out: path.resolve(target),
     edition: payload.edition,
+    planHash,
     top: FLOORPLAN_DATA.top,
     width: topRep.bbox.w,
     height: topRep.bbox.h,
@@ -240,4 +275,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { loadWorkspace, loadStateModel, moduleMetrics };
+module.exports = { loadWorkspace, loadStateModel, moduleMetrics, computePlanHash };
