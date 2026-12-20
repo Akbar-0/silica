@@ -1,6 +1,6 @@
 {
   "name": "virtuoso-floorplan",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Standalone Virtuoso schematic-linked floorplanning workbench with built-in zero-port/zero-slot CIW mailbox link, multi-layer routing & guard-ring overlay, OA layout reverse-import, DRC pre-checking, and abutment-calibrated OA generation with dual-agent review.",
   "interface": {
     "displayName": "Virtuoso Floorplan",

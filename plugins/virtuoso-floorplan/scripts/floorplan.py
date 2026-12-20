@@ -1,4 +1,4 @@
-"""Create and operate a portable Virtuoso Floorplan v1.3.1 workspace:
+"""Create and operate a portable Virtuoso Floorplan v1.3.2 workspace:
 built-in zero-port/zero-slot NFS mailbox CIW link (no third-party bridge required),
 copy-on-write replica, real PDK PCell 1:1 bBox/terminal/plate calibration (calibrate-pcells),
 atomic profile rebuild (rebuild-profile), schematic capture/import, reverse-import OA layouts,
@@ -420,6 +420,8 @@ def main():
     ri.add_argument("--source-cell")
     ri.add_argument("--layer-map", type=Path)
     ri.add_argument("--no-routing", action="store_true")
+    ri.add_argument("--moves-out", type=Path)
+    ri.add_argument("--apply-placement", action="store_true")
 
     ar = sub.add_parser("audit-routing", help="run recursive cross-hierarchy routing & DRC pre-check")
     ar.add_argument("--work", required=True, type=Path)
@@ -565,7 +567,14 @@ def main():
         return
     if args.mode == "reverse-import":
         lmap = json.loads(args.layer_map.read_text(encoding="utf-8-sig")) if args.layer_map else None
-        res = reverse_import.import_dump_to_workspace(args.work, args.dump, args.master, source_cell=args.source_cell, layer_map=lmap, include_routing=not args.no_routing)
+        res = reverse_import.import_dump_to_workspace(
+            args.work, args.dump, args.master,
+            source_cell=args.source_cell,
+            layer_map=lmap,
+            include_routing=not args.no_routing,
+            moves_out=args.moves_out,
+            apply_placement=args.apply_placement,
+        )
         print(json.dumps(res, ensure_ascii=False))
         return
     if args.mode == "audit-routing":

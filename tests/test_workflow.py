@@ -617,6 +617,97 @@ class Workflow(unittest.TestCase):
         self.assertEqual(ok_rep["stages"]["lvs"]["status"], "CORRECT")
         self.assertTrue(ok_rep["stages"]["lvs"]["ports"]["matched"])
 
+    def test_v1_3_2_reverse_import_pathseg_guardring_and_abutment(self):
+        """Verify v1.3.2 OA pathSeg + VIA net dump/parse, auto 4-bar GuardRing extraction,
+        1:1 Y-flipped reverse placement with orientation offset, and legal MOS abutment tolerance."""
+        sys.path.insert(0, str(PLUGIN / "scripts"))
+        import reverse_import
+
+        # 1. SKILL exporter emits pathSeg and VIA net names
+        skill_code = reverse_import.make_layout_dump_skill("demo", "input_pair", "/tmp/out.dump")
+        self.assertIn('ot == "pathSeg"', skill_code)
+        self.assertIn("PATHSEG", skill_code)
+        self.assertIn("v~>net~>name", skill_code)
+
+        # 2. Parse dump with PATHSEG, VIA net, 4-bar M1_NACTIVE guard ring, and head-to-head + shared-S/D MOS
+        tmp = Path(tempfile.mkdtemp(prefix="floorplan-test-v132-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        work = tmp / "work"
+        subprocess.run(
+            [sys.executable, str(PLUGIN / "scripts/floorplan.py"), "demo", "--work", str(work)],
+            check=True, capture_output=True, text=True,
+        )
+        # Inspect demo/input_pair blocks to craft a realistic OA dump matching its MOS unit sizes
+        rep_proc = subprocess.run(
+            ["node", str(PLUGIN / "scripts/engine.js"), str(work), "report", "-", "demo/input_pair"],
+            check=True, capture_output=True, text=True,
+        )
+        rep = json.loads(rep_proc.stdout)
+        blks = rep["blocks"]
+        self.assertGreaterEqual(len(blks), 2)
+        bw, bh = blks[0]["w"], blks[0]["h"]
+
+        # Place blocks as abutting rows (shared S/D horizontal + 0.05 um vertical well-endcap touch)
+        # surrounded by a 4-bar M1_NACTIVE guard ring plus PATHSEG metal wires and named VIAs
+        dump_lines = [
+            f"CELL demo/input_pair -4.0 -4.0 {bw * 4 + 4.0:.3f} {bh * 2 + 4.0:.3f}",
+        ]
+        # Half of blocks on top row (R180), half on bottom row (R0) with 0.05 um vertical NWELL margin overlap
+        half = max(1, len(blks) // 2)
+        for idx, b in enumerate(blks):
+            col = idx % half
+            row = idx // half
+            # Overlap slightly along X (shared S/D abutment: pitch = bw - 0.15)
+            x0 = col * max(0.5, bw - 0.15)
+            y0 = (bh - 0.05) if row == 0 else 0.0
+            orient = "R180" if row == 0 else "R0"
+            dump_lines.append(
+                f"INST {b['id']} pmos_demo {orient} {x0:.3f} {y0:.3f} {x0:.3f} {y0:.3f} {x0 + bw:.3f} {y0 + bh:.3f}"
+            )
+        # 4-bar M1_NACTIVE guard ring around the devices
+        gx0, gy0, gx1, gy1 = -3.0, -3.0, bw * 4 + 3.0, bh * 2 + 3.0
+        dump_lines.extend([
+            f"INST GR_BOT M1_NACTIVE R0 0 0 {gx0:.3f} {gy0:.3f} {gx1:.3f} {gy0 + 1.0:.3f}",
+            f"INST GR_TOP M1_NACTIVE R0 0 0 {gx0:.3f} {gy1 - 1.0:.3f} {gx1:.3f} {gy1:.3f}",
+            f"INST GR_L M1_NACTIVE R0 0 0 {gx0:.3f} {gy0 + 0.5:.3f} {gx0 + 1.0:.3f} {gy1 - 0.5:.3f}",
+            f"INST GR_R M1_NACTIVE R0 0 0 {gx1 - 1.0:.3f} {gy0 + 0.5:.3f} {gx1:.3f} {gy1 - 0.5:.3f}",
+            f"PATHSEG METAL2 drawing 0.28 0.0 1.0 {bw:.3f} 1.0 INP",
+            f"PATHSEG METAL3 drawing 0.32 1.0 0.0 1.0 {bh:.3f} OUTP",
+            f"VIA M3_M2 1.0 1.0 0.8 0.8 1.2 1.2 OUTP",
+            f'LBL METAL2 pin "VDD" 0.0 {gy1 - 0.5:.3f}',
+        ])
+        dump_path = tmp / "input_pair.dump"
+        dump_path.write_text("\n".join(dump_lines) + "\n", encoding="utf-8")
+
+        moves_path = tmp / "reply.json"
+        res = reverse_import.import_dump_to_workspace(
+            work, dump_path, "demo/input_pair",
+            moves_out=moves_path, apply_placement=True,
+        )
+        self.assertEqual(res["wires"], 2)
+        self.assertEqual(res["vias"], 1)
+        self.assertEqual(res["matchedBlocks"], len(blks))
+        self.assertTrue(res["placementApplied"])
+
+        # Verify routing-plan.js contains standard outer/inner guardRing + named VIA + PATHSEG wires
+        import fp_lib
+        rt = fp_lib.load_js_object(work / "dist" / "routing-plan.js")["masters"]["demo/input_pair"]
+        self.assertEqual(len(rt["guardRings"]), 1)
+        gr = rt["guardRings"][0]
+        self.assertEqual(gr["type"], "GUARD_NW")
+        self.assertEqual(gr["net"], "VDD")
+        self.assertEqual(len(gr["outer"]), 4)
+        self.assertEqual(len(gr["inner"]), 4)
+        self.assertEqual(rt["vias"][0][1], "OUTP")
+        self.assertTrue(any(w[7] == "imported_pathseg" and w[1] == "INP" for w in rt["wires"]))
+
+        # Verify engine reports 0 overlaps with legal shared-S/D + 0.05 um well-endcap abutment
+        rep_after = json.loads(subprocess.run(
+            ["node", str(PLUGIN / "scripts/engine.js"), str(work), "report", "-", "demo/input_pair"],
+            check=True, capture_output=True, text=True,
+        ).stdout)
+        self.assertEqual(rep_after["overlaps"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

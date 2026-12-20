@@ -29,6 +29,27 @@ globalThis.PhysicalLayout=(()=>{
     if(!layer.hard)for(const n of layer.children)visit(n,n,0,0,0);
     return result;
   }
+  function isLegalMosAbutment(a,b) {
+    if(!isMos(a.node) || !isMos(b.node))return false;
+    if(a.node.master!==b.node.master)return false;
+    const oA=a.node.orientation%2, oB=b.node.orientation%2;
+    if(oA!==oB)return false;
+    const lA=a.node.spec?.mos?.length, lB=b.node.spec?.mos?.length;
+    if(!(lA>0 && lB>0))return false;
+    const minPitch=0.5*(lA+lB)+0.25;
+    const ox=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x);
+    const oy=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
+    if(oA===0 && oy>0 && oy<=0.15 && oy<Math.min(a.h,b.h)*0.25)return true;
+    if(oA===1 && ox>0 && ox<=0.15 && ox<Math.min(a.w,b.w)*0.25)return true;
+    if(oA===0) {
+      if(Math.abs(a.y-b.y)>0.05 || Math.abs(a.h-b.h)>0.05)return false;
+      const pitch=Math.abs((a.x+a.w/2)-(b.x+b.w/2));
+      return pitch>=minPitch-1e-6;
+    }
+    if(Math.abs(a.x-b.x)>0.05 || Math.abs(a.w-b.w)>0.05)return false;
+    const pitch=Math.abs((a.y+a.h/2)-(b.y+b.h/2));
+    return pitch>=minPitch-1e-6;
+  }
   function overlapReport(layer,physical=leaves(layer)) {
     const nodes=new Set(),pairs=[],sorted=[...physical].sort((a,b)=>a.x-b.x);
     // A pair belongs to the lowest layer containing both placements.
@@ -37,7 +58,7 @@ globalThis.PhysicalLayout=(()=>{
       for(let j=i+1;j<sorted.length;j++) {
         const b=sorted[j];
         if(b.x>=a.x+a.w-1e-6)break;
-        if(a.branch===b.branch || !intersects(a,b))continue;
+        if(a.branch===b.branch || !intersects(a,b) || isLegalMosAbutment(a,b))continue;
         const x=Math.max(a.x,b.x),y=Math.max(a.y,b.y);
         nodes.add(a.node);nodes.add(b.node);
         pairs.push({a:a.node.path,b:b.node.path,x,y,w:Math.min(a.x+a.w,b.x+b.w)-x,h:Math.min(a.y+a.h,b.y+b.h)-y});
@@ -236,5 +257,5 @@ globalThis.PhysicalLayout=(()=>{
         })};
     });
   }
-  return {create,owner,isMos,channelAxes,leaves,overlapReport,abba,snap,matchReview};
+  return {create,owner,isMos,isLegalMosAbutment,channelAxes,leaves,overlapReport,abba,snap,matchReview};
 })();

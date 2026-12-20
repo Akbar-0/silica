@@ -180,7 +180,7 @@ async function main() {
 
     assert.equal(worker("release").bound, false);
     assert.deepEqual(errors, []);
-    console.log("Passed v1.3.1 full browser regression: routing overlay, layer filters, net trace, all 4 actions, independentReview toggle, planHash cache isolation, shared placement, and release.");
+    console.log("Passed v1.3.2 full browser regression: routing overlay, layer filters, net trace, all 4 actions, independentReview toggle, planHash cache isolation, shared placement, and release.");
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

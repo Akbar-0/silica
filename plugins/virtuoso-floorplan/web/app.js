@@ -131,6 +131,7 @@
     const g=el("g",{"data-routing-layer":"guard-rings"},svg);
     const activeNet=tracedNet?.name || null;
     for(const gr of rt.guardRings) {
+      if(!gr || !Array.isArray(gr.outer) || !Array.isArray(gr.inner))continue;
       const st=GR_STYLES[gr.type] || GR_STYLES.GUARD_PSUB;
       const [ox0,oy0,ox1,oy1]=gr.outer, [ix0,iy0,ix1,iy1]=gr.inner;
       const [sox0,soy0]=screen(ox0,oy0), [sox1,soy1]=screen(ox1,oy1);
@@ -489,7 +490,23 @@
     return model.localBox(current);
   }
   function fit() {
-    const b=bounds(), w=svg.clientWidth||640,h=svg.clientHeight||360;
+    let b=bounds();
+    const rt=showRouting ? currentRouting() : null;
+    if(rt) {
+      let x0=b.x, y0=b.y, x1=b.x+b.w, y1=b.y+b.h;
+      for(const gr of rt.guardRings||[]) {
+        if(!Array.isArray(gr?.outer))continue;
+        x0=Math.min(x0,gr.outer[0]); y0=Math.min(y0,gr.outer[1]);
+        x1=Math.max(x1,gr.outer[2]); y1=Math.max(y1,gr.outer[3]);
+      }
+      for(const p of rt.ports||[]) {
+        if(!Number.isFinite(p?.x) || !Number.isFinite(p?.y))continue;
+        x0=Math.min(x0,p.x-0.6); y0=Math.min(y0,p.y-0.6);
+        x1=Math.max(x1,p.x+0.6); y1=Math.max(y1,p.y+0.6);
+      }
+      b={x:x0,y:y0,w:x1-x0,h:y1-y0};
+    }
+    const w=svg.clientWidth||640,h=svg.clientHeight||360;
     const scale=Math.min((w-Math.min(86,w*.16))/Math.max(1,b.w),(h-Math.min(66,h*.20))/Math.max(1,b.h));
     cam={s:Math.max(.0001,scale),cx:b.x+b.w/2,cy:b.y+b.h/2};
   }
