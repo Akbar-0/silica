@@ -10,7 +10,7 @@
 3. **反向导入版图** — 从已有 OA `layout` 只读提取真实金属、过孔、端口与护环回填工作台；
 4. **生成 Virtuoso 版图** — 按原件只读保护原则导出 OA 蓝图、生成受控副本并串联 Calibre 签核；下方支持勾选 **「独立 Agent 复核网页与实版」**，自动启用生成前（Round-1 网页版图）+ 生成后（Round-2 实片与签核报告）的双审闭环。
 
-![Virtuoso Floorplan v1.3.2：1:1 PCell 标定、M1–M5 多层走线与过孔叠加、原理图联动及四项协作开关](docs/04_auto_routing.png)
+![Virtuoso Floorplan v1.3.2：1:1 PCell 标定、M1–M5 多层走线与过孔叠加、原理图联动及四项协作开关](docs/04_auto_routing_v2.png)
 
 > **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从内置 CIW 通道一行 `load(...)` 连通、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
 
@@ -21,7 +21,7 @@
 ### 1. 反向导入已有版图（复用历史项目子模块）
 以前已经画好并签核过的子模块（示例为 `Chopper_PMOS` 斩波开关），可通过 **反向导入版图** 以只读方式从旧 OA `layout` 中 1:1 还原 **4 颗晶体管、1 圈 Guard Ring、35 条 M1–M4 金属走线、48 个过孔和 7 个端口**（`0` 短路），直接在新顶层中复用：
 
-![反向导入已有 Chopper_PMOS 子模块版图，还原护环、多层金属、过孔与端口](docs/01_reverse_import.png)
+![反向导入已有 Chopper_PMOS 子模块版图，还原护环、多层金属、过孔与端口](docs/01_reverse_import_v2.png)
 
 ### 2. Auto Floorplan：自然语言排齐 622 块对称阵列与两侧 Dummy
 回到 622 块顶层，在右上角「本轮建议 / 要求」输入框直接写下布局要求（例如把电流源放上方、做好匹配、识别并把 dummy 贴在对应管子左右两侧，也可让 AI 自主添加 dummy），点击 **Auto Floorplan** 后几秒内完成全局对称排布；左侧点击任意器件（示例 `M160`），右侧电路原理图同步高亮定位：
@@ -38,11 +38,11 @@
 ### 4. Auto Routing 多层走线叠加与原理图双向高亮
 在右上角写明电源加宽、至少双过孔及同电位护环 M1 铺铜等要求，点击 **Auto Routing** 后在画布上实时叠加 **M1–M5 共 1,689 条金属走线与 3,043 个过孔（`0` 短路）**，右下角图例可按层独立开关：
 
-![Auto Routing 多层走线叠加：M1–M5 共 1,689 线 / 3,043 过孔 / 0 短路](docs/04_auto_routing.png)
+![Auto Routing 多层走线叠加：M1–M5 共 1,689 线 / 3,043 过孔 / 0 短路](docs/04_auto_routing_v2.png)
 
 点击画布上任意金属走线、护环或端口（示例为 `VBP` 偏置网络），左侧版图与右侧电路原理图中相连的 **7 个实例** 实时双向高亮定位，核对连接关系直观高效：
 
-![点击 VBP 金属走线与右侧电路原理图 7 个相连器件实时双向高亮](docs/05_routing_highlight.png)
+![点击 VBP 金属走线与右侧电路原理图 7 个相连器件实时双向高亮](docs/05_routing_highlight_v2.png)
 
 ### 5. 生成真实 Virtuoso OA 版图（支持独立 Subagent 双审复核）
 结合真实 PDK PCell 1:1 尺寸与端口标定，点击 **生成 Virtuoso 版图** 后直接写入受控副本的真实 OA `layout`（原件严格只读未动，网页与实片几何 1:1 对应），并串联 Calibre DRC / LVS / Antenna / PEX 签核流程。
@@ -51,7 +51,7 @@
 
 <img src="docs/06a_independent_review_toggle.png" alt="独立 Agent 复核网页与实版勾选项" width="420" />
 
-<img src="docs/06_virtuoso_layout.png" alt="在 Cadence Virtuoso 中生成的 1:1 真实 OA 版图实拍" width="680" />
+<img src="docs/06_virtuoso_layout_v2.png" alt="在 Cadence Virtuoso 中生成的 1:1 真实 OA 版图实拍" width="680" />
 
 ## 安装与快速连通（单仓库开箱即用）
 
