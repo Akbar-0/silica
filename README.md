@@ -1,5 +1,7 @@
 # Virtuoso Floorplan `v1.3.2`
 
+> 来自 **清华大学潘思宁课题组（Sining Pan Group, Tsinghua University / THU PSN Group）**
+
 一个**开箱即用、零第三方桥接依赖**的模拟与混合信号 IC **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。内置**零端口、零 LSF/Slurm 额外计算槽位**的原生 Virtuoso CIW 邮箱通道（`fp_link`），在目标 CIW 执行一行 `load(...)` 即可连通。选定 Cadence Virtuoso 中的目标 `lib/TOP` 后，**默认先在同库创建受控工作副本（原件严格只读）**，再生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
 
 在顶部统一的**「本轮建议 / 要求」**输入框写下意图后，可一键触发四项协作流程：
@@ -127,5 +129,5 @@ node tests/browser.cjs
 
 ## 许可证与免责声明（License & Disclaimer）
 
-- 本项目基于 **[MIT License](LICENSE)** 开源。
+- 本项目由 **清华大学潘思宁课题组（Sining Pan Group, Tsinghua University）** 开源，基于 **[MIT License](LICENSE)** 发布。
 - 本项目为独立开源社区工具，与 Cadence Design Systems（Virtuoso）及 Siemens EDA（Calibre）无任何官方隶属或商业授权关系；仓库内不包含任何商业 EDA 软件、PDK 工艺文件或闭源电路设计。
