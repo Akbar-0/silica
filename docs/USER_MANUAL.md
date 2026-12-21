@@ -1,3 +1,5 @@
+<p align="right"><a href="USER_MANUAL.en.md">English</a> | <strong>简体中文</strong></p>
+
 # Virtuoso Floorplan `v1.3.2` 完整操作手册
 
 本手册面向**实际画版图的工程师 / 课题组成员**，按真实使用顺序讲清每一步应该在**聊天对话框**和**浏览器工作台**里做什么。

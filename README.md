@@ -1,63 +1,67 @@
+<p align="right"><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a></p>
+
 # Virtuoso Floorplan `v1.3.2`
 
-> 来自 **清华大学潘思宁课题组（Sining Pan Group, Tsinghua University / THU PSN Group）**
+> Developed by **Sining Pan Group, Tsinghua University (THU PSN Group)**
 
-一个**开箱即用、零第三方桥接依赖**的模拟与混合信号 IC **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。内置**零端口、零 LSF/Slurm 额外计算槽位**的原生 Virtuoso CIW 邮箱通道（`fp_link`），在目标 CIW 执行一行 `load(...)` 即可连通。选定 Cadence Virtuoso 中的目标 `lib/TOP` 后，**默认先在同库创建受控工作副本（原件严格只读）**，再生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
+An **out-of-the-box, zero-external-bridge** **AI-collaborative analog & mixed-signal IC floorplanning workbench plugin** for Cadence Virtuoso (compatible with **Codex**, **Antigravity / Gemini**, **Claude Code**, and general CLI coding agents). It ships with a built-in **zero-port, zero-LSF/Slurm-slot** Virtuoso CIW mailbox link (`fp_link`)—just paste a single `load(...)` line in your target CIW to connect.
 
-在顶部统一的**「本轮建议 / 要求」**输入框写下意图后，可一键触发四项协作流程：
-1. **Auto Floorplan** — 布局粗排与共质心/对称/碰撞复核；
-2. **Auto Routing** — Guard Ring 与多层金属/过孔规划，并实时叠加回画布；
-3. **反向导入版图** — 从已有 OA `layout` 只读提取真实金属、过孔、端口与护环回填工作台；
-4. **生成 Virtuoso 版图** — 按原件只读保护原则导出 OA 蓝图、生成受控副本并串联 Calibre 签核；下方支持勾选 **「独立 Agent 复核网页与实版」**，自动启用生成前（Round-1 网页版图）+ 生成后（Round-2 实片与签核报告）的双审闭环。
+Rather than letting an agent blindly burn tokens and wait minutes per Virtuoso OA rebuild from rough sketches, Virtuoso Floorplan **measures true 1:1 PCell dimensions directly from your PDK**, clones a **controlled working replica** in the same library (keeping all original cells strictly read-only), and launches a fast local hierarchical browser workbench: navigate hierarchy on the left, interactively drag/mirror/rotate single-finger MOS and multi-unit passive arrays with live multi-layer routing overlay in the center, and cross-probe the synchronized schematic on the right.
 
-![Virtuoso Floorplan v1.3.2：1:1 PCell 标定、M1–M5 多层走线与过孔叠加、原理图联动及四项协作开关](docs/04_auto_routing_v2.png)
+Enter your natural-language intent in the unified top instruction box (**本轮建议 / 要求**) and trigger four one-click workflows:
+1. **Auto Floorplan** — Automated placement refinement, common-centroid/symmetry alignment, dummy insertion/placement, and overlap auditing;
+2. **Auto Routing** — Guard rings, multi-layer metal routing, vias, and local recursive DRC pre-checking rendered live on the canvas;
+3. **Reverse Import Layout (`反向导入版图`)** — Read-only extraction of existing OA `layout` geometries (devices, `pathSeg`/paths/rects/polygons, vias with net names, ports, and 4-bar guard rings) back into the workbench at 1:1 scale;
+4. **Generate Virtuoso Layout (`生成 Virtuoso 版图`)** — Exports Web→OA blueprints with real pitch/abutment calibration into the controlled replica and chains Calibre signoff; optionally toggle **Independent Dual-Agent Review (`独立 Agent 复核网页与实版`)** to invoke a separate reviewer agent both before OA write-back (Round-1 web review) and after signoff (Round-2 real OA + Calibre report review).
 
-> **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从内置 CIW 通道一行 `load(...)` 连通、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
+![Virtuoso Floorplan v1.3.2: 1:1 PCell calibration, M1–M5 routing & via overlay, schematic cross-probing, and four collaborative workflow buttons](docs/04_auto_routing_v2.png)
 
-## 全流程实机展示
+> **New here? Start with the [Full User Manual (docs/USER_MANUAL.en.md)](docs/USER_MANUAL.en.md)** ([中文操作手册](docs/USER_MANUAL.md)) — step-by-step instructions from one-line `fp_link` CIW setup, PID handshake verification, chat prompt templates, and the four workbench actions to dual-agent signoff and FAQ troubleshooting.
 
-以下截图来自同一颗 **622 块模拟运算放大器核心模块**（含斩波子模块，模块名已打码）的完整交互流程演示（反向导入子模块 → 顶层 Auto Floorplan → 手动微调收紧面积 → Auto Routing 与双向高亮 → 1:1 落片真实 Virtuoso OA）：
+## End-to-End Walkthrough
 
-### 1. 反向导入已有版图（复用历史项目子模块）
-以前已经画好并签核过的子模块（示例为 `Chopper_PMOS` 斩波开关），可通过 **反向导入版图** 以只读方式从旧 OA `layout` 中 1:1 还原 **4 颗晶体管、1 圈 Guard Ring、35 条 M1–M4 金属走线、48 个过孔和 7 个端口**（`0` 短路），直接在新顶层中复用：
+The screenshots below come from a real **622-block analog operational amplifier core** (with hierarchical chopper subcells; cell names anonymized), walking through all four workbench actions end-to-end:
 
-![反向导入已有 Chopper_PMOS 子模块版图，还原护环、多层金属、过孔与端口](docs/01_reverse_import_v2.png)
+### 1. Reverse-Import Existing Subcells (Reuse Verified IP Blocks)
+Already have silicon-proven or pre-verified subcells (such as `Chopper_PMOS` shown below)? Click **Reverse Import Layout (`反向导入版图`)** to read-only extract its **4 transistors, 1 Guard Ring, 35 M1–M4 metal segments, 48 vias, and 7 ports** (`0` shorts) at 1:1 scale and reuse it directly inside your top-level floorplan:
 
-### 2. Auto Floorplan：自然语言排齐 622 块对称阵列与两侧 Dummy
-回到 622 块顶层，在右上角「本轮建议 / 要求」输入框直接写下布局要求（例如把电流源放上方、做好匹配、识别并把 dummy 贴在对应管子左右两侧，也可让 AI 自主添加 dummy），点击 **Auto Floorplan** 后几秒内完成全局对称排布；左侧点击任意器件（示例 `M160`），右侧电路原理图同步高亮定位：
+![Reverse-imported Chopper_PMOS subcell with guard ring, M1–M4 routing, vias, and ports](docs/01_reverse_import_v2.png)
 
-![Auto Floorplan 一键排齐 622 块对称阵列与两侧 dummy](docs/02_auto_floorplan.png)
+### 2. Auto Floorplan: Align 622 Blocks, Matching Arrays & Flanking Dummies via Natural Language
+At the 622-block top level, describe your floorplan intent in plain language (e.g., place current sources at the top, enforce matching, place flanking dummies on both sides—or ask the agent to automatically add dummies) and click **Auto Floorplan**. The agent snaps the full symmetric array into place in seconds; selecting any device on the canvas (e.g., `M160`) highlights it in the schematic in real time:
 
-### 3. 手动微调 + 顺手收紧面积
-在 1:1 画布里发现下方匹配电阻还能更紧凑时，直接选中电阻（`R5`、`R4`）手动拖拽并补充自然语言要求，电阻阵按 `R6@1 / R5 / R2 / R3 / R4 / R6@2` 整齐排齐，整块规划外框从 `133.92 × 159.26 µm`（`21,327.6 µm²`）收紧至 **`133.92 × 149.61 µm`（`20,035.8 µm²`）**，全程 `0` 重叠：
+![Auto Floorplan aligning 622 symmetric blocks and flanking dummies with live schematic cross-probing](docs/02_auto_floorplan.png)
 
-![手动微调前：选中匹配电阻 R5、R4，面积 21,327.6 µm²](docs/03a_manual_before.png)
+### 3. Interactive Fine-Tuning & Instant Area Compaction
+Spot an opportunity to tighten the matching resistors at the bottom? Select `R5` and `R4`, drag them directly on the 1:1 canvas, and add a quick note. The resistor array neatly aligns as `R6@1 / R5 / R2 / R3 / R4 / R6@2`, shrinking the bounding box from `133.92 × 159.26 µm` (`21,327.6 µm²`) down to **`133.92 × 149.61 µm` (`20,035.8 µm²`)** with **`0` overlaps**:
 
-![手动微调后：匹配电阻阵对齐就位，面积收紧至 20,035.8 µm²](docs/03b_manual_after.png)
+![Before manual adjustment: selecting matching resistors R5 and R4 at 21,327.6 µm²](docs/03a_manual_before.png)
 
-### 4. Auto Routing 多层走线叠加与原理图双向高亮
-在右上角写明电源加宽、至少双过孔及同电位护环 M1 铺铜等要求，点击 **Auto Routing** 后在画布上实时叠加 **M1–M5 共 1,689 条金属走线与 3,043 个过孔（`0` 短路）**，右下角图例可按层独立开关：
+![After manual adjustment: aligned resistor array compacted to 20,035.8 µm²](docs/03b_manual_after.png)
 
-![Auto Routing 多层走线叠加：M1–M5 共 1,689 线 / 3,043 过孔 / 0 短路](docs/04_auto_routing_v2.png)
+### 4. Auto Routing Overlay & Bidirectional Schematic Net Highlighting
+Specify engineering preferences (wider power rails, minimum double vias, M1 pour for adjacent same-net guard rings) and click **Auto Routing**. **1,689 M1–M5 metal wires and 3,043 vias (`0` shorts)** render live on the canvas with per-layer visibility toggles in the bottom-right legend:
 
-点击画布上任意金属走线、护环或端口（示例为 `VBP` 偏置网络），左侧版图与右侧电路原理图中相连的 **7 个实例** 实时双向高亮定位，核对连接关系直观高效：
+![Auto Routing overlay: 1,689 M1–M5 wires and 3,043 vias with 0 shorts](docs/04_auto_routing_v2.png)
 
-![点击 VBP 金属走线与右侧电路原理图 7 个相连器件实时双向高亮](docs/05_routing_highlight_v2.png)
+Click any metal segment, guard ring, or port on the layout (e.g., bias net `VBP`) to highlight the entire net and all **7 connected devices** simultaneously in the schematic—far faster than grepping netlists:
 
-### 5. 生成真实 Virtuoso OA 版图（支持独立 Subagent 双审复核）
-结合真实 PDK PCell 1:1 尺寸与端口标定，点击 **生成 Virtuoso 版图** 后直接写入受控副本的真实 OA `layout`（原件严格只读未动，网页与实片几何 1:1 对应），并串联 Calibre DRC / LVS / Antenna / PEX 签核流程。
+![Clicking bias net VBP highlights the trace and all 7 connected schematic instances simultaneously](docs/05_routing_highlight_v2.png)
 
-同时，按钮下方提供 **「独立 Agent 复核网页与实版」** 勾选项：勾选后会自动拉起独立的审核 Subagent 执行两轮双审闭环——**第一轮（落片前）**复核网页布局对称性、匹配重心、贴合与预检结果，**第二轮（落片后）**复核生成的真实 OA 版图与 Calibre DRC/LVS/ANT/PEX 签核报告，避免单一 Agent 既当执行又当裁判：
+### 5. Generate Real Virtuoso OA Layout (with Optional Independent Dual-Agent Review)
+Backed by 1:1 PDK PCell calibration, clicking **Generate Virtuoso Layout (`生成 Virtuoso 版图`)** writes the real OA `layout` directly into your controlled replica (original cells remain untouched) and chains Calibre DRC / LVS / Antenna / PEX signoff.
 
-<img src="docs/06a_independent_review_toggle.png" alt="独立 Agent 复核网页与实版勾选项" width="420" />
+Checking **Independent Dual-Agent Review (`独立 Agent 复核网页与实版`)** automatically invokes a separate reviewer subagent for two-stage verification: **Round-1 (pre-OA)** audits symmetry, common-centroid alignment, abutment, and local pre-DRC; **Round-2 (post-OA)** audits the generated OA layout and raw Calibre signoff reports so the same agent never grades its own homework:
 
-<img src="docs/06_virtuoso_layout_v2.png" alt="在 Cadence Virtuoso 中生成的 1:1 真实 OA 版图实拍" width="680" />
+<img src="docs/06a_independent_review_toggle.png" alt="Independent dual-agent review toggle" width="420" />
 
-## 安装与快速连通（单仓库开箱即用）
+<img src="docs/06_virtuoso_layout_v2.png" alt="Real 1:1 Cadence Virtuoso OA layout generated from the workbench" width="680" />
 
-### 1. 安装本插件（Virtuoso Floorplan）
+## Installation & Quick Setup (Single-Repo, Zero Extra Bridges)
 
-**在 Codex 中安装**：克隆本仓库，从包含本 README 的目录运行：
+### 1. Install the Plugin
+
+**For Codex**: clone this repository and register it from the repo root:
 
 ```sh
 git clone https://github.com/BlackieOnly/virtuoso-floorplan.git
@@ -66,32 +70,32 @@ codex plugin marketplace add .
 codex plugin add virtuoso-floorplan@analog-layout-tools
 ```
 
-**在 Antigravity / Claude Code / 其他 Agent 中使用**：直接克隆上述仓库并加载 [SKILL.md](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) 与 `plugins/virtuoso-floorplan/scripts/`；绑定队列时使用 `--chat-id <会话ID> --agent-name Antigravity`（或设置环境变量 `FLOORPLAN_CHAT_ID`、`FLOORPLAN_AGENT_NAME`）。
+**For Antigravity (Gemini) / Claude Code / other CLI agents**: clone the repo and load [SKILL.md](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) alongside `plugins/virtuoso-floorplan/scripts/`. When binding the local queue, pass `--chat-id <session-id> --agent-name Antigravity` (or set `FLOORPLAN_CHAT_ID` and `FLOORPLAN_AGENT_NAME`).
 
-### 2. 三步连通 Cadence Virtuoso（内置 `fp_link`，无需第三方桥接）
+### 2. Connect to Cadence Virtuoso in 3 Steps (Built-in `fp_link`)
 
-只要本机能通过普通 `ssh` 访问登录节点（或直接挂载了服务器共享目录），且 Virtuoso 计算节点与登录节点共享 `$HOME` / 项目盘：
+Requires only standard `ssh` access to your EDA login node (or a mounted shared NFS drive) where `$HOME` / project storage is shared with the Virtuoso compute node:
 
 ```sh
 cd plugins/virtuoso-floorplan
-# 第 1 步：生成并上传 fp_link.il 到你的服务器私有目录（权限 0700）
+# Step 1: Generate and deploy fp_link.il to your private remote directory (mode 0700)
 python scripts/floorplan.py link-init --remote-dir /home/<user>/.fp_link --ssh <your-eda-host>
 
-# 第 2 步：在你的专用 Virtuoso CIW 粘贴上面打印的那一行：
+# Step 2: Paste the printed one-liner into your dedicated Virtuoso CIW:
 #   load("/home/<user>/.fp_link/fp_link.il")
-# CIW 会输出：[fp-link] Ready: PID=<PID> host=<node> dir=...
+# CIW prints: [fp-link] Ready: PID=<PID> host=<node> dir=...
 
-# 第 3 步：验证实时 PID 握手（0 端口、0 LSF/Slurm 额外槽位）
+# Step 3: Verify live PID handshake (0 TCP ports, 0 extra LSF/Slurm slots)
 python scripts/floorplan.py link-status --mailbox /home/<user>/.fp_link --pid <PID> --ssh <your-eda-host>
 ```
 
-> **也支持其他接入方式**：
-> - **离线体验**：不连 Virtuoso 也能直接跑下方内置 `demo`，或用 `floorplan.py export-script` 离线导出 TSV 导入；
-> - **可选兼容第三方桥接**：若你本机已经配置了 [Arcadia-1/virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite) 或自定义集群适配器，继续通过 `--connection <profile>` / `--adapter <module:factory>` 无缝复用即可（详见 [GUIDE.md](plugins/virtuoso-floorplan/GUIDE.md)）。
+> **Alternative connection modes**:
+> - **Offline mode**: run the built-in offline `demo` below without Cadence, or use `floorplan.py export-script` to generate a read-only SKILL exporter and import TSVs offline;
+> - **Third-party bridge compatibility**: if you already use [Arcadia-1/virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite) or a custom cluster adapter, continue using `--connection <profile>` or `--adapter <module:factory>` seamlessly (see [GUIDE.md](plugins/virtuoso-floorplan/GUIDE.md)).
 
-## 两分钟体验
+## 2-Minute Offline Demo
 
-核心工作台无需 Cadence、PDK 或额外 Python 包（Python 3.10+ 与 Node.js 18+ 即可）：
+No Cadence license, PDK, or third-party Python packages required (just **Python 3.10+** and **Node.js 18+**):
 
 ```sh
 cd plugins/virtuoso-floorplan
@@ -100,35 +104,35 @@ python scripts/floorplan.py audit-routing --work workspaces/demo
 python scripts/bridge.py --work workspaces/demo serve --open
 ```
 
-1. 依次进入 `receiver → A`，点击布局画布工具栏的 **显示连线**，即可看到 `GR_PSUB_PAIR` 护环、体端直连虚线与 `M1/M2/M3` 差分走线；
-2. 点击右下角图例中的 `M1` / `M2` / `M3` / `Via` / `GuardRing` 可按层独立显隐；
-3. 点击任意金属走线（例如 `P` 或 `OUT`）或原理图符号 `QA`，两边同步高亮对应网络与四个单指；
-4. 在「本轮建议 / 要求」输入意见后，可分别体验 **Auto Floorplan**、**Auto Routing**、**反向导入版图** 与 **生成 Virtuoso 版图（含独立 Agent 复核开关）**。
+1. Navigate into `receiver → A` and toggle **Show Routing (`显示连线`)** in the canvas toolbar to inspect the `GR_PSUB_PAIR` guard ring, body-tie lines, and `M1/M2/M3` differential routes;
+2. Click `M1` / `M2` / `M3` / `Via` / `GuardRing` in the bottom-right legend to filter individual layers;
+3. Click any metal trace (e.g., `P` or `OUT`) or schematic symbol `QA` to cross-probe nets and fingers across both views;
+4. Enter an instruction in the top input box to try **Auto Floorplan**, **Auto Routing**, **Reverse Import Layout**, and **Generate Virtuoso Layout** (with the independent review toggle).
 
-## 连接自己的设计
+## Documentation
 
-- **新手/日常使用（对话框怎么下指令、怎么连 Virtuoso Bridge、四个按钮怎么配合）**：看 [完整用户操作手册](docs/USER_MANUAL.md)
-- **CLI 参数、工艺 `profile.json` 与脚本接口参考**：看 [连接、工艺与全流程手册](plugins/virtuoso-floorplan/GUIDE.md)
-- **AI Agent 执行规范**：看 [Agent 协作技能](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md)
+- **User Manual (prompts, CIW connection, workbench controls, 4 workflow buttons & FAQ)**: [docs/USER_MANUAL.en.md](docs/USER_MANUAL.en.md) | [中文手册 (docs/USER_MANUAL.md)](docs/USER_MANUAL.md)
+- **CLI Reference, PDK `profile.json` & Scripting Guide**: [plugins/virtuoso-floorplan/GUIDE.md](plugins/virtuoso-floorplan/GUIDE.md)
+- **AI Agent Execution Specification**: [plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md)
 
-## 开发与测试
+## Architecture & Testing
 
-- `plugins/virtuoso-floorplan/web/`：分层交互画布、多单元拆分、Guard Ring/多层布线叠加、按层过滤、原理图双向联动与协作面板。
-- `plugins/virtuoso-floorplan/scripts/`：OA 只读采集、快照建模、无头量化引擎、程序化布局原语、递归跨层次 DRC 预检、已有版图反向导入、PNG 渲染器、OA/Calibre 蓝图与本地队列桥接。
-- `plugins/virtuoso-floorplan/examples/demo/`：独立构造的混合信号与示例布线演示工程；发布源码不包含任何真实项目、PDK 或凭据。
+- `plugins/virtuoso-floorplan/web/`: Hierarchical interactive canvas, multi-finger/unit-array splitting, guard-ring & multi-layer routing overlay, layer filtering, schematic cross-probing, and collaborative action panel.
+- `plugins/virtuoso-floorplan/scripts/`: Read-only OA capture, 1:1 PCell calibration, headless quantization engine, programmatic layout primitives, recursive cross-hierarchy DRC pre-checker, OA layout reverse-importer, headless PNG renderer, Calibre signoff generator/parser, built-in `fp_link`, and local SQLite collaboration queue.
+- `plugins/virtuoso-floorplan/examples/demo/`: Self-contained synthetic mixed-signal demo workspace; the repository contains zero proprietary PDKs, designs, or credentials.
 
-运行全套单元测试与 Playwright 浏览器端到端回归：
+Run the full Python unit test suite (9 tests) and Playwright end-to-end browser regression:
 
 ```sh
 python -B -m unittest discover -s tests -v
 node tests/browser.cjs
 ```
 
-## 致谢（Acknowledgements）
+## Acknowledgements
 
-- **[virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)**（`Arcadia-1/virtuoso-bridge-lite`，MIT License）：本插件早期版本曾以该项目作为默认 Virtuoso 桥接方案，现已内置零依赖邮箱通道 `fp_link` 供单仓库开箱即用，同时继续保留 `--connection` 接口向下兼容 `virtuoso-bridge-lite`。感谢原作者在开源模拟 IC Agent 桥接生态中的开创性工作！
+- **[virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)** (`Arcadia-1/virtuoso-bridge-lite`, MIT License): Early versions of this plugin used `virtuoso-bridge-lite` as the default Virtuoso bridge. While Virtuoso Floorplan now bundles its own zero-dependency `fp_link` mailbox channel for single-repo setup, we retain `--connection` backward compatibility for `virtuoso-bridge-lite` users. Many thanks to the author for pioneering open-source Virtuoso agent bridges!
 
-## 许可证与免责声明（License & Disclaimer）
+## License & Disclaimer
 
-- 本项目由 **清华大学潘思宁课题组（Sining Pan Group, Tsinghua University）** 开源，基于 **[MIT License](LICENSE)** 发布。
-- 本项目为独立开源社区工具，与 Cadence Design Systems（Virtuoso）及 Siemens EDA（Calibre）无任何官方隶属或商业授权关系；仓库内不包含任何商业 EDA 软件、PDK 工艺文件或闭源电路设计。
+- Open-sourced by **Sining Pan Group, Tsinghua University (THU PSN Group)** under the **[MIT License](LICENSE)**.
+- This project is an independent open-source community tool and is not affiliated with or endorsed by Cadence Design Systems (Virtuoso) or Siemens EDA (Calibre). No commercial EDA binaries, PDK files, or proprietary circuit designs are included in this repository.
