@@ -15,7 +15,7 @@ Enter your natural-language intent in the unified top instruction box (**Guidanc
 3. **Reverse Import** — Read-only extraction of existing OA `layout` geometries (devices, `pathSeg`/paths/rects/polygons, vias with net names, ports, and 4-bar guard rings) back into the workbench at 1:1 scale;
 4. **Generate Virtuoso Layout** — Exports Web→OA blueprints with real pitch/abutment calibration into the controlled replica and chains Calibre signoff; optionally toggle **Independent dual-agent review** to invoke a separate reviewer agent both before OA write-back (Round-1 web review) and after signoff (Round-2 real OA + Calibre report review).
 
-![Virtuoso Floorplan v1.4.0: 1:1 PCell calibration, M1–M5 routing & via overlay, schematic cross-probing, and four collaborative workflow buttons](docs/04_auto_routing_v2.png)
+![Virtuoso Floorplan v1.4.0: 1:1 PCell calibration, M1–M5 routing & via overlay, schematic cross-probing, and four collaborative workflow buttons](docs/en/04_auto_routing.png)
 
 > **New here? Start with the [Full User Manual (docs/USER_MANUAL.en.md)](docs/USER_MANUAL.en.md)** ([中文操作手册](docs/USER_MANUAL.md)) — step-by-step instructions from one-line `fp_link` CIW setup, PID handshake verification, chat prompt templates, and the four workbench actions to dual-agent signoff and FAQ troubleshooting.
 
@@ -29,40 +29,40 @@ Enter your natural-language intent in the unified top instruction box (**Guidanc
 
 ## End-to-End Walkthrough
 
-The screenshots below come from a real **622-block analog operational amplifier core** (with hierarchical chopper subcells; cell names anonymized), walking through all four workbench actions end-to-end:
+This walkthrough uses a **622-block analog operational amplifier core** with hierarchical chopper subcells and anonymized cell names. The Auto Floorplan and “before” screenshots recreate the original two-row resistor placement from the published dimensions.
 
 ### 1. Reverse-Import Existing Subcells (Reuse Verified IP Blocks)
 Already have silicon-proven or pre-verified subcells (such as `Chopper_PMOS` shown below)? Click **Reverse Import** to read-only extract its **4 transistors, 1 Guard Ring, 35 M1–M4 metal segments, 48 vias, and 7 ports** (`0` shorts) at 1:1 scale and reuse it directly inside your top-level floorplan:
 
-![Reverse-imported Chopper_PMOS subcell with guard ring, M1–M4 routing, vias, and ports](docs/01_reverse_import_v2.png)
+![Reverse-imported Chopper_PMOS subcell with guard ring, M1–M4 routing, vias, and ports](docs/en/01_reverse_import.png)
 
 ### 2. Auto Floorplan: Align 622 Blocks, Matching Arrays & Flanking Dummies via Natural Language
 At the 622-block top level, describe your floorplan intent in plain language (e.g., place current sources at the top, enforce matching, place flanking dummies on both sides—or ask the agent to automatically add dummies) and click **Auto Floorplan**. The agent snaps the full symmetric array into place in seconds; selecting any device on the canvas (e.g., `M160`) highlights it in the schematic in real time:
 
-![Auto Floorplan aligning 622 symmetric blocks and flanking dummies with live schematic cross-probing](docs/02_auto_floorplan.png)
+![Auto Floorplan aligning 622 symmetric blocks and flanking dummies with live schematic cross-probing](docs/en/02_auto_floorplan.png)
 
 ### 3. Interactive Fine-Tuning & Instant Area Compaction
 Spot an opportunity to tighten the matching resistors at the bottom? Select `R5` and `R4`, drag them directly on the 1:1 canvas, and add a quick note. The resistor array neatly aligns as `R6@1 / R5 / R2 / R3 / R4 / R6@2`, shrinking the bounding box from `133.92 × 159.26 µm` (`21,327.6 µm²`) down to **`133.92 × 149.61 µm` (`20,035.8 µm²`)** with **`0` overlaps**:
 
-![Before manual adjustment: selecting matching resistors R5 and R4 at 21,327.6 µm²](docs/03a_manual_before.png)
+![Before manual adjustment: selecting matching resistors R5 and R4 at 21,327.6 µm²](docs/en/03a_manual_before.png)
 
-![After manual adjustment: aligned resistor array compacted to 20,035.8 µm²](docs/03b_manual_after.png)
+![After manual adjustment: aligned resistor array compacted to 20,035.8 µm²](docs/en/03b_manual_after.png)
 
 ### 4. Auto Routing Overlay & Bidirectional Schematic Net Highlighting
 Specify engineering preferences (wider power rails, minimum double vias, M1 pour for adjacent same-net guard rings) and click **Auto Routing**. **1,689 M1–M5 metal wires and 3,043 vias (`0` shorts)** render live on the canvas with per-layer visibility toggles in the bottom-right legend:
 
-![Auto Routing overlay: 1,689 M1–M5 wires and 3,043 vias with 0 shorts](docs/04_auto_routing_v2.png)
+![Auto Routing overlay: 1,689 M1–M5 wires and 3,043 vias with 0 shorts](docs/en/04_auto_routing.png)
 
 Click any metal segment, guard ring, or port on the layout (e.g., bias net `VBP`) to highlight the entire net and all **7 connected devices** simultaneously in the schematic—far faster than grepping netlists:
 
-![Clicking bias net VBP highlights the trace and all 7 connected schematic instances simultaneously](docs/05_routing_highlight_v2.png)
+![Clicking bias net VBP highlights the trace and all 7 connected schematic instances simultaneously](docs/en/05_routing_highlight.png)
 
 ### 5. Generate Real Virtuoso OA Layout (with Optional Independent Dual-Agent Review)
 Backed by 1:1 PDK PCell calibration, clicking **Generate Virtuoso Layout** writes the real OA `layout` directly into your controlled replica (original cells remain untouched) and chains Calibre DRC / LVS / Antenna / PEX signoff.
 
 Checking **Independent dual-agent review** automatically invokes a separate reviewer subagent for two-stage verification: **Round-1 (pre-OA)** audits symmetry, common-centroid alignment, abutment, and local pre-DRC; **Round-2 (post-OA)** audits the generated OA layout and raw Calibre signoff reports so the same agent never grades its own homework:
 
-<img src="docs/06a_independent_review_toggle.png" alt="Independent dual-agent review toggle" width="420" />
+<img src="docs/en/06a_independent_review_toggle.png" alt="Independent dual-agent review toggle" width="420" />
 
 <img src="docs/06_virtuoso_layout_v2.png" alt="Real 1:1 Cadence Virtuoso OA layout generated from the workbench" width="680" />
 
