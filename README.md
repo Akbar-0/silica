@@ -8,11 +8,11 @@ An **out-of-the-box, zero-external-bridge** **AI-collaborative analog & mixed-si
 
 Rather than letting an agent blindly burn tokens and wait minutes per Virtuoso OA rebuild from rough sketches, Virtuoso Floorplan **measures true 1:1 PCell dimensions directly from your PDK**, clones a **controlled working replica** in the same library (keeping all original cells strictly read-only), and launches a fast local hierarchical browser workbench: navigate hierarchy on the left, interactively drag/mirror/rotate single-finger MOS and multi-unit passive arrays with live multi-layer routing overlay in the center, and cross-probe the synchronized schematic on the right.
 
-Enter your natural-language intent in the unified top instruction box (**本轮建议 / 要求**) and trigger four one-click workflows:
+Enter your natural-language intent in the unified top instruction box (**Guidance / Requirements**) and trigger four one-click workflows:
 1. **Auto Floorplan** — Automated placement refinement, common-centroid/symmetry alignment, dummy insertion/placement, and overlap auditing;
 2. **Auto Routing** — Guard rings, multi-layer metal routing, vias, and local recursive DRC pre-checking rendered live on the canvas;
-3. **Reverse Import Layout (`反向导入版图`)** — Read-only extraction of existing OA `layout` geometries (devices, `pathSeg`/paths/rects/polygons, vias with net names, ports, and 4-bar guard rings) back into the workbench at 1:1 scale;
-4. **Generate Virtuoso Layout (`生成 Virtuoso 版图`)** — Exports Web→OA blueprints with real pitch/abutment calibration into the controlled replica and chains Calibre signoff; optionally toggle **Independent Dual-Agent Review (`独立 Agent 复核网页与实版`)** to invoke a separate reviewer agent both before OA write-back (Round-1 web review) and after signoff (Round-2 real OA + Calibre report review).
+3. **Reverse Import** — Read-only extraction of existing OA `layout` geometries (devices, `pathSeg`/paths/rects/polygons, vias with net names, ports, and 4-bar guard rings) back into the workbench at 1:1 scale;
+4. **Generate Virtuoso Layout** — Exports Web→OA blueprints with real pitch/abutment calibration into the controlled replica and chains Calibre signoff; optionally toggle **Independent dual-agent review** to invoke a separate reviewer agent both before OA write-back (Round-1 web review) and after signoff (Round-2 real OA + Calibre report review).
 
 ![Virtuoso Floorplan v1.4.0: 1:1 PCell calibration, M1–M5 routing & via overlay, schematic cross-probing, and four collaborative workflow buttons](docs/04_auto_routing_v2.png)
 
@@ -31,7 +31,7 @@ Enter your natural-language intent in the unified top instruction box (**本轮�
 The screenshots below come from a real **622-block analog operational amplifier core** (with hierarchical chopper subcells; cell names anonymized), walking through all four workbench actions end-to-end:
 
 ### 1. Reverse-Import Existing Subcells (Reuse Verified IP Blocks)
-Already have silicon-proven or pre-verified subcells (such as `Chopper_PMOS` shown below)? Click **Reverse Import Layout (`反向导入版图`)** to read-only extract its **4 transistors, 1 Guard Ring, 35 M1–M4 metal segments, 48 vias, and 7 ports** (`0` shorts) at 1:1 scale and reuse it directly inside your top-level floorplan:
+Already have silicon-proven or pre-verified subcells (such as `Chopper_PMOS` shown below)? Click **Reverse Import** to read-only extract its **4 transistors, 1 Guard Ring, 35 M1–M4 metal segments, 48 vias, and 7 ports** (`0` shorts) at 1:1 scale and reuse it directly inside your top-level floorplan:
 
 ![Reverse-imported Chopper_PMOS subcell with guard ring, M1–M4 routing, vias, and ports](docs/01_reverse_import_v2.png)
 
@@ -57,9 +57,9 @@ Click any metal segment, guard ring, or port on the layout (e.g., bias net `VBP`
 ![Clicking bias net VBP highlights the trace and all 7 connected schematic instances simultaneously](docs/05_routing_highlight_v2.png)
 
 ### 5. Generate Real Virtuoso OA Layout (with Optional Independent Dual-Agent Review)
-Backed by 1:1 PDK PCell calibration, clicking **Generate Virtuoso Layout (`生成 Virtuoso 版图`)** writes the real OA `layout` directly into your controlled replica (original cells remain untouched) and chains Calibre DRC / LVS / Antenna / PEX signoff.
+Backed by 1:1 PDK PCell calibration, clicking **Generate Virtuoso Layout** writes the real OA `layout` directly into your controlled replica (original cells remain untouched) and chains Calibre DRC / LVS / Antenna / PEX signoff.
 
-Checking **Independent Dual-Agent Review (`独立 Agent 复核网页与实版`)** automatically invokes a separate reviewer subagent for two-stage verification: **Round-1 (pre-OA)** audits symmetry, common-centroid alignment, abutment, and local pre-DRC; **Round-2 (post-OA)** audits the generated OA layout and raw Calibre signoff reports so the same agent never grades its own homework:
+Checking **Independent dual-agent review** automatically invokes a separate reviewer subagent for two-stage verification: **Round-1 (pre-OA)** audits symmetry, common-centroid alignment, abutment, and local pre-DRC; **Round-2 (post-OA)** audits the generated OA layout and raw Calibre signoff reports so the same agent never grades its own homework:
 
 <img src="docs/06a_independent_review_toggle.png" alt="Independent dual-agent review toggle" width="420" />
 
@@ -112,7 +112,7 @@ python scripts/floorplan.py audit-routing --work workspaces/demo
 python scripts/bridge.py --work workspaces/demo serve --open
 ```
 
-1. Navigate into `receiver → A` and toggle **Show Routing (`显示连线`)** in the canvas toolbar to inspect the `GR_PSUB_PAIR` guard ring, body-tie lines, and `M1/M2/M3` differential routes;
+1. Navigate into `receiver → A` and toggle **Show Routing** in the canvas toolbar to inspect the `GR_PSUB_PAIR` guard ring, body-tie lines, and `M1/M2/M3` differential routes;
 2. Click `M1` / `M2` / `M3` / `Via` / `GuardRing` in the bottom-right legend to filter individual layers;
 3. Click any metal trace (e.g., `P` or `OUT`) or schematic symbol `QA` to cross-probe nets and fingers across both views;
 4. Enter an instruction in the top input box to try **Auto Floorplan**, **Auto Routing**, **Reverse Import Layout**, and **Generate Virtuoso Layout** (with the independent review toggle).

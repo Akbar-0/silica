@@ -17,7 +17,7 @@ This manual is written for **analog / mixed-signal IC designers and research gro
                      calibrates 1:1 PCell sizes, captures schematics, and opens the local web workbench
     ↓
 [Step 2 · Chat]    Start queue listener (async hosts like Antigravity listen automatically in background;
-                   in Codex, say "start floorplan" / "开始版图")
+                   in Codex, say "start floorplan")
     ↓
 [Step 3 · Browser] Drag/rotate/mirror blocks + cross-probe schematic + type intent in the unified box
                    and trigger any of the four buttons (same replica & port throughout):
@@ -25,13 +25,13 @@ This manual is written for **analog / mixed-signal IC designers and research gro
     │                                adds any requested dummies directly to the replica schematic
     ├─ Auto Routing                → AI plans guard rings & multi-layer metals + local recursive pre-DRC
     │                                → hot-reloads routing overlay in browser
-    ├─ Reverse Import (反向导入版图) → AI read-only extracts existing OA layout geometries → overlays 1:1
+    ├─ Reverse Import              → AI read-only extracts existing OA layout geometries → overlays 1:1
     └─ Generate Virtuoso Layout    → AI uses live browser snapshot as coordinate ground truth + native
-       (生成 Virtuoso 版图)          abutment/pitch calibration → writes replica OA & runs Calibre signoff
+                                     abutment/pitch calibration → writes replica OA & runs Calibre signoff
          └─ If "Independent Dual-Agent Review" is checked:
             Round-1 pre-OA web audit + Round-2 post-OA & raw Calibre report audit
     ↓
-[Step 4 · Chat]    Say "stop floorplan" / "结束版图" → AI releases the queue listener
+[Step 4 · Chat]    Say "stop floorplan" → AI releases the queue listener
                    (browser workbench stays open for offline browsing and manual edits)
 ```
 
@@ -115,14 +115,14 @@ Start a chat session and provide your **connection info, CIW PID, library, TOP c
 
 Once the browser opens, inspect the hierarchy tree and schematic cross-probing or drag blocks freely. **Before clicking the four AI collaboration buttons on the top right**, make sure your chat is listening:
 
-> In **Codex**, say **"start floorplan"** (or **"开始版图"**).  
+> In **Codex**, say **"start floorplan"**.  
 > In **Antigravity / Claude Code**, background listening can start automatically when the workbench launches, or say *"bind `./workspaces/my_top` and start listening"*.
 
 Every button click in the browser is queued in SQLite and automatically picked up by your active chat session.
 
 > **Tip**:
 > - You can freely drag, zoom, and switch hierarchy levels while the agent is waiting;
-> - If a button stays on **"Queued · waiting for chat (`已排队 · 等待当前聊天接收`)"**, simply tell your chat *"resume listening to the floorplan queue"*—queued requests are persisted and never lost.
+> - If a button stays on **"Queued · Waiting for active chat"**, simply tell your chat *"resume listening to the floorplan queue"*—queued requests are persisted and never lost.
 
 ---
 
@@ -137,7 +137,7 @@ Every button click in the browser is queued in SQLite and automatically picked u
 | Drag block / `Ctrl`+click multi-select / repeated click on stacked blocks | Move single block or group (hold `Alt` to disable snapping); clicking repeatedly at the same spot when two or more blocks overlap cycles selection deterministically through all stacked blocks |
 | `R` / `Shift+R` / `Ctrl+R` / `u` | Rotate 90° CW / flip horizontal (MY) / flip vertical (MX) / undo last placement edit (suppressed while typing or when modals are open) |
 | Click schematic symbol / wire | Bidirectionally highlight all corresponding fingers, array units, or connected devices on the layout |
-| Toolbar **Show Routing (`显示连线`)** | Toggle Guard Rings (with body-tie lines), multi-layer metals, vias, and ports |
+| Toolbar **Show Routing** | Toggle Guard Rings (with body-tie lines), multi-layer metals, vias, and ports |
 | Bottom-right layer legend (`M1`, `M2`, `Via`…) | Toggle individual metal/via/guard-ring layers on and off |
 | Click any wire / guard ring / port | Cross-probe the full net across layout and schematic (with bus expansion) |
 
@@ -147,14 +147,14 @@ Every button click in the browser is queued in SQLite and automatically picked u
 
 ### 3.2 Four Collaborative Buttons (Sharing the Top Instruction Box)
 
-Select the target hierarchy level, enter your specific intent in the top-right instruction box (**本轮建议 / 要求**), and click one of the four actions:
+Select the target hierarchy level, enter your specific intent in the top-right instruction box (**Guidance / Requirements**), and click one of the four actions:
 
 #### 1. `Auto Floorplan`
 - **When to use**: Refine an initial placement, enforce symmetry/common-centroid matching, insert/place flanking dummies, or eliminate overlaps while respecting your manual anchors.
 - **Example prompts**:
   - `Keep my M1/M2 interdigitated core fixed, place matching dummies symmetrically on both sides, and resolve all overlaps.`
   - `Arrange standard cells into 4 rows along dataflow with alternating mirrored power rails and clock buffers in the center.`
-- **What happens**: The agent reads per-finger coordinates, manual moves, match candidates, dummy roles, and cross-hierarchy collision leaves, then applies zero-overlap coordinates (reversible anytime with **Undo / `撤销`**).
+- **What happens**: The agent reads per-finger coordinates, manual moves, match candidates, dummy roles, and cross-hierarchy collision leaves, then applies zero-overlap coordinates (reversible anytime with **Undo** or hotkey `u`).
 
 #### 2. `Auto Routing`
 - **When to use**: Once placement looks right, plan guard rings, shielding, matched differential routes, clock spacing, and multi-layer interconnects in the browser before entering Virtuoso.
@@ -162,7 +162,7 @@ Select the target hierarchy level, enter your specific intent in the top-right i
   - `Add N+/P+ guard rings tied to bulk; route differential VIP/VIN length-matched on M3 with an M2 GND shield underneath; keep clock spacing >= 2 um.`
 - **What happens**: The agent generates guard rings, wires, vias, and ports, runs the local recursive cross-hierarchy pre-DRC checker (`check_routing.js`—checking min width, same-layer shorts/spacing, via spacing, cap plate shorts, opens, and floating drops), and hot-reloads the routing overlay at 0 violations.
 
-#### 3. `Reverse Import Layout (反向导入版图)` (Toggle: `☑ Include guard rings & metal routing`)
+#### 3. `Reverse Import` (Toggle: `☑ Include guard rings & routing`)
 - **When to use**: Import existing silicon-proven or pre-drawn OA subcells/top layouts into the workbench at 1:1 scale so you can reuse IP blocks or iterate on an existing layout.
 - **Toggle options**:
   - **Checked (default)**: Extracts 1:1 device placements, `rect`, `path`, `pathSeg`, orthogonal `polygon` (exact scanline decomposition), named `via`, `port`, and 4-bar `M1_NACTIVE`/`M1_PACTIVE` guard rings;
@@ -170,7 +170,7 @@ Select the target hierarchy level, enter your specific intent in the top-right i
 - **Example prompts**:
   - `Reverse-import from read-only library old_ip_lib / Vout_Buffer_v1 / layout into the current module.`
 
-#### 4. `Generate Virtuoso Layout (生成 Virtuoso 版图)` (Toggle: `☑ Independent Dual-Agent Review`)
+#### 4. `Generate Virtuoso Layout` (Toggle: `☑ Independent dual-agent review`)
 - **When to use**: Write your verified browser floorplan and routing back to a real Cadence Virtuoso OA `layout` and run Calibre signoff.
 - **Safety guarantee**: Exports Web→OA blueprints (handling Y-axis flip and native MOS/resistor abutment pitch) strictly into your controlled replica (`<TOP>_<agent>`); original cells are never modified.
 - **Toggle options**:
@@ -186,7 +186,7 @@ Select the target hierarchy level, enter your specific intent in the top-right i
 
 When you finish a layout session, tell your chat:
 
-> **"stop floorplan"** (or **"结束版图协作"**)
+> **"stop floorplan"**
 
 The agent runs `bridge.py release` to unbind the queue. **The local web server stays alive**, so you can keep browsing hierarchy, toggling metal layers, and dragging drafts offline (saved automatically in browser `localStorage`).
 
@@ -194,7 +194,7 @@ The agent runs `bridge.py release` to unbind the queue. **The local web server s
 
 ## 5. Troubleshooting (FAQ)
 
-1. **Clicked a button, but status stays on "Queued · waiting for chat (`已排队 · 等待当前聊天接收`)"?**
+1. **Clicked a button, but status stays on "Queued · Waiting for active chat"?**
    - Cause: No chat is currently running `bridge.py wait` (or the previous wait timed out).
    - Fix: Tell your chat *"resume listening to the floorplan queue"*; the queued request will be picked up automatically.
 2. **Error: `This project is bound to another chat`?**
