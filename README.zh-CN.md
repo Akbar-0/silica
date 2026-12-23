@@ -1,8 +1,9 @@
-<p align="right"><a href="README.md">English</a> | <strong>简体中文</strong></p>
+<p align="right"><a href="README.md">English (Switch to English)</a> | <strong>简体中文</strong></p>
 
 # Virtuoso Floorplan `v1.4.0`
 
-> 来自 **清华大学潘思宁课题组（Sining Pan Group, Tsinghua University / THU PSN Group）**
+> 来自 **清华大学潘思宁课题组（Sining Pan Group, Tsinghua University / THU PSN Group）**  
+> **中/英双语支持**：点击页面右上角 **English | 简体中文** 可切换 README 语言；打开网页工作台后，点击右上角 **`EN / 中文`** 按钮可实时切换界面与 Agent 一般规则语言。
 
 一个**开箱即用、零第三方桥接依赖**的模拟与混合信号 IC **AI 协作版图工作台插件**（兼容 **Codex**、**Antigravity / Gemini**、**Claude Code** 及通用 CLI Agent）。内置**零端口、零 LSF/Slurm 额外计算槽位**的原生 Virtuoso CIW 邮箱通道（`fp_link`），在目标 CIW 执行一行 `load(...)` 即可连通。选定 Cadence Virtuoso 中的目标 `lib/TOP` 后，**默认先在同库创建受控工作副本（原件严格只读）**，再生成分层浏览器工作台：左侧浏览层次、中央手摆单指/多单元阵列与查看多层布线、右侧与电路原理图双向联动。
 

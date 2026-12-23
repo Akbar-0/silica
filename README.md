@@ -1,8 +1,9 @@
-<p align="right"><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a></p>
+<p align="right"><strong>English</strong> | <a href="README.zh-CN.md">简体中文 (Switch to Chinese)</a></p>
 
 # Virtuoso Floorplan `v1.4.0`
 
-> Developed by **Sining Pan Group, Tsinghua University (THU PSN Group)**
+> Developed by **Sining Pan Group, Tsinghua University (THU PSN Group)**  
+> **Bilingual Docs & UI**: Click **English | 简体中文** in the top-right corner to switch README language; inside the browser workbench, click **`EN / 中文`** in the top-right header to toggle the UI and Agent General Rules language live.
 
 An **out-of-the-box, zero-external-bridge** **AI-collaborative analog & mixed-signal IC floorplanning workbench plugin** for Cadence Virtuoso (compatible with **Codex**, **Antigravity / Gemini**, **Claude Code**, and general CLI coding agents). It ships with a built-in **zero-port, zero-LSF/Slurm-slot** Virtuoso CIW mailbox link (`fp_link`)—just paste a single `load(...)` line in your target CIW to connect.
 
