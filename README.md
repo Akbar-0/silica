@@ -68,6 +68,15 @@ Checking **Independent dual-agent review** automatically invokes a separate revi
 
 ## Installation & Quick Setup (Single-Repo, Zero Extra Bridges)
 
+### Prerequisites & Platform Support
+
+- **Operating Systems**: **Windows**, **Linux** (desktop or EDA server/workstation), and **macOS**.
+- **Runtime**: **Python `>= 3.10`** and **Node.js `>= 16.9`** (Node.js 18 / 20 LTS recommended); zero third-party Python or npm packages required for the core workbench.
+- **Browser**: **Chrome**, **Edge**, or **Firefox / Linux Firefox ESR (68+)**.
+- **Linux tips**:
+  - When the agent runs on a Linux host sharing the same local/NFS filesystem as Virtuoso, pass `--mount /home/<user>/.fp_link` to `fp_link` commands—no SSH needed;
+  - On headless Linux SSH sessions without `$DISPLAY`, run `bridge.py ... serve` **without `--open`** and forward the printed `127.0.0.1:<port>` via `ssh -L` to your local browser.
+
 ### 1. Install the Plugin
 
 **For Codex**: clone this repository and register it from the repo root:
@@ -104,7 +113,7 @@ python scripts/floorplan.py link-status --mailbox /home/<user>/.fp_link --pid <P
 
 ## 2-Minute Offline Demo
 
-No Cadence license, PDK, or third-party Python packages required (just **Python 3.10+** and **Node.js 18+**):
+No Cadence license, PDK, or third-party Python packages required (just **Python 3.10+** and **Node.js 16.9+**):
 
 ```sh
 cd plugins/virtuoso-floorplan
@@ -130,7 +139,7 @@ python scripts/bridge.py --work workspaces/demo serve --open
 - `plugins/virtuoso-floorplan/scripts/`: Read-only OA capture, 1:1 PCell calibration, headless quantization engine, programmatic layout primitives, recursive cross-hierarchy DRC pre-checker, OA layout reverse-importer, headless PNG renderer, Calibre signoff generator/parser, built-in `fp_link`, and local SQLite collaboration queue.
 - `plugins/virtuoso-floorplan/examples/demo/`: Self-contained synthetic mixed-signal demo workspace; the repository contains zero proprietary PDKs, designs, or credentials.
 
-Run the full Python unit test suite (9 tests) and Playwright end-to-end browser regression:
+Run the full Python unit test suite (10 tests) and Playwright end-to-end browser regression:
 
 ```sh
 python -B -m unittest discover -s tests -v

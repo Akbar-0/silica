@@ -66,6 +66,15 @@
 
 ## 安装与快速连通（单仓库开箱即用）
 
+### 运行环境与平台支持
+
+- **操作系统**：全面支持 **Windows**、**Linux**（桌面端或 EDA 工作站/服务器）及 **macOS**。
+- **运行环境**：**Python `≥ 3.10`** 与 **Node.js `≥ 16.9`**（推荐 Node.js 18 / 20 LTS）；核心工作台零第三方 Python/npm 依赖。
+- **浏览器**：**Chrome**、**Edge** 或 **Firefox / Linux Firefox ESR（68+）**。
+- **Linux 使用小贴士**：
+  - 若 Agent 与 Virtuoso 在同一台 Linux 机器或共享同一套 NFS 目录，`fp_link` 可直接传 `--mount /home/<user>/.fp_link`，无需再走 SSH；
+  - 在无图形界面（无 `$DISPLAY`）的 Linux SSH 终端运行 `bridge.py ... serve` 时建议**不加 `--open`**，直接配合 `ssh -L` 将打印出的 `127.0.0.1:<端口>` 转发到本机浏览器打开。
+
 ### 1. 安装本插件（Virtuoso Floorplan）
 
 **在 Codex 中安装**：克隆本仓库，从包含本 README 的目录运行：
@@ -102,7 +111,7 @@ python scripts/floorplan.py link-status --mailbox /home/<user>/.fp_link --pid <P
 
 ## 两分钟体验
 
-核心工作台无需 Cadence、PDK 或额外 Python 包（Python 3.10+ 与 Node.js 18+ 即可）：
+核心工作台无需 Cadence、PDK 或额外 Python 包（Python 3.10+ 与 Node.js 16.9+ 即可）：
 
 ```sh
 cd plugins/virtuoso-floorplan
