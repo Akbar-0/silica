@@ -403,7 +403,7 @@ def convert_cell_to_routing(
     }
 
 
-def extract_instance_placements(work_dir: Path, cell_data: dict, target_master: str) -> dict:
+def extract_instance_placements(work_dir: Path, cell_data: dict, target_master: str, target_layer: str | None = None) -> dict:
     """Match dumped OA INST bounding boxes to expanded workspace blocks in web top-down coordinates."""
     work_dir = Path(work_dir)
     proc = subprocess.run(
@@ -467,9 +467,21 @@ def extract_instance_placements(work_dir: Path, cell_data: dict, target_master: 
         bo = int(b.get("orientation", 0) or 0)
         uw, uh = (b["h"], b["w"]) if bo % 2 == 1 else (b["w"], b["h"])
         fx, fy = _oriented_offset(uw, uh, o)
-        moves.append({"path": b["path"], "x": rx, "y": ry})
-        orientations[b["path"]] = o
+        path = f"{target_layer}/{b['id']}" if target_layer else b["path"]
+        moves.append({"path": path, "x": rx, "y": ry})
+        orientations[path] = o
         slots[b["id"]] = [_r3(rx - fx), _r3(ry - fy), o]
+
+    def _center_fit(b: dict, r: dict) -> tuple[float, float]:
+        # Standard cells & calibrated PCells often have symmetric well/implant bBox overhang outside prBoundary;
+        # centering the web prBoundary block inside the dumped graphic bBox avoids a half-overhang shift!
+        o = OA_ORIENT_TO_WEB.get(r["orient"], 0)
+        bo = int(b.get("orientation", 0) or 0)
+        uw, uh = (b["h"], b["w"]) if bo % 2 == 1 else (b["w"], b["h"])
+        bw, bh = (uh, uw) if o % 2 == 1 else (uw, uh)
+        dx = (r["w"] - bw) * 0.5 if r["w"] > bw + 0.05 else 0.0
+        dy = (r["h"] - bh) * 0.5 if r["h"] > bh + 0.05 else 0.0
+        return r["x0"] + dx, r["y0"] + dy
 
     def assign_group(b_list: list[dict], i_list: list[dict]):
         i_sorted = sorted(i_list, key=lambda r: (round(r["y0"], 2), round(r["x0"], 2)))
@@ -491,13 +503,15 @@ def extract_instance_placements(work_dir: Path, cell_data: dict, target_master: 
                 if target and target["uid"] not in used_local:
                     used_local.add(target["uid"])
                     used_uids.add(target["uid"])
-                    _place(b, target["x0"], target["y0"], target["orient"])
+                    px, py = _center_fit(b, target)
+                    _place(b, px, py, target["orient"])
                 else:
                     rem_b.append(b)
             rem_i = [r for r in i_sorted if r["uid"] not in used_local]
             for b, r in zip(rem_b, rem_i):
                 used_uids.add(r["uid"])
-                _place(b, r["x0"], r["y0"], r["orient"])
+                px, py = _center_fit(b, r)
+                _place(b, px, py, r["orient"])
             return
 
         per = max(1, n_b // len(i_sorted))
@@ -575,6 +589,7 @@ def import_dump_to_workspace(
     include_routing: bool = True,
     moves_out: Path | None = None,
     apply_placement: bool = False,
+    target_layer: str | None = None,
 ) -> dict:
     work_dir = Path(work_dir)
     design = fp_lib.load_design(work_dir)
@@ -621,7 +636,7 @@ def import_dump_to_workspace(
                         design_changed = True
             if design_changed:
                 fp_lib.save_js_object(work_dir / "dist" / "design.js", "FLOORPLAN_DATA", design)
-        placement = extract_instance_placements(work_dir, parsed[cell_key], target_master)
+        placement = extract_instance_placements(work_dir, parsed[cell_key], target_master, target_layer=target_layer)
         if moves_out is not None:
             moves_out = Path(moves_out)
             moves_out.parent.mkdir(parents=True, exist_ok=True)

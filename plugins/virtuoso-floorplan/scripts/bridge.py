@@ -13,7 +13,7 @@ import uuid
 from functools import lru_cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 
@@ -228,6 +228,21 @@ class Store:
 
 
 class Handler(SimpleHTTPRequestHandler):
+    # Explicit MIME map prevents Linux /etc/mime.types (e.g. text/plain for .js)
+    # from breaking script execution in Firefox when X-Content-Type-Options: nosniff is set.
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".js": "application/javascript; charset=utf-8",
+        ".mjs": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".html": "text/html; charset=utf-8",
+        ".htm": "text/html; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".json": "application/json; charset=utf-8",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+    }
+
     def reply_json(self, status, data):
         payload = json.dumps(data, ensure_ascii=False).encode()
         self.send_response(status)
@@ -242,12 +257,25 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def valid_host(self):
-        return self.headers.get("Host") in {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return False
+        if host.startswith("[::1]"):
+            rest = host[5:]
+            return rest == "" or (rest.startswith(":") and rest[1:].isdigit())
+        name, _, port = host.partition(":")
+        return name in {"127.0.0.1", "localhost"} and (port == "" or port.isdigit())
+
+    def _rules_path(self, lang=None):
+        if lang in {"zh", "en"}:
+            return self.server.work_dir / f"agent-rules.{lang}.md"
+        return self.server.work_dir / "agent-rules.md"
 
     def do_GET(self):
         if not self.valid_host():
             return self.reply_json(403, {"error": "local host required"})
-        path = urlsplit(self.path).path
+        parsed = urlsplit(self.path)
+        path = parsed.path
         if path == "/api/info":
             root, revision = active_design()
             store = Store(self.server.database)
@@ -257,7 +285,7 @@ class Handler(SimpleHTTPRequestHandler):
                 store.close()
             return self.reply_json(200, {
                 "bridge": "floorplan-chat",
-                "version": 2,
+                "version": 3,
                 "top": root,
                 "design": revision,
                 "agentName": agent,
@@ -268,15 +296,69 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply_json(200, read_routing_plan())
             except Exception as e:
                 return self.reply_json(500, {"error": str(e)})
+        if path == "/api/rules":
+            qs = parse_qs(parsed.query)
+            raw_lang = (qs.get("lang") or [""])[0].strip().lower()
+            lang = raw_lang if raw_lang in {"zh", "en"} else None
+            rp = self._rules_path(lang)
+            legacy = self._rules_path(None)
+            # For zh (or unspecified), fall back to legacy agent-rules.md if agent-rules.zh.md doesn't exist yet
+            chosen = rp if rp.exists() else (legacy if (lang in {None, "zh"} and legacy.exists()) else rp)
+            if chosen.exists():
+                text = chosen.read_text(encoding="utf-8-sig")
+                return self.reply_json(200, {
+                    "lang": lang or "zh",
+                    "rules": text,
+                    "exists": True,
+                    "filename": chosen.name,
+                    "path": str(chosen.resolve()),
+                    "updatedAt": chosen.stat().st_mtime,
+                })
+            return self.reply_json(200, {
+                "lang": lang or "zh",
+                "rules": "",
+                "exists": False,
+                "filename": rp.name,
+                "path": str(rp.resolve()),
+                "updatedAt": None,
+            })
         if path.startswith("/api/"):
             return self.api(path, False)
         return super().do_GET()
 
     def do_POST(self):
         origin = self.headers.get("Origin")
-        if not self.valid_host() or (origin and origin != "http://" + self.headers["Host"]) or self.headers.get("X-Floorplan") != "1":
+        host = self.headers.get("Host") or ""
+        if not self.valid_host() or (origin and origin not in {"http://" + host, "https://" + host}) or self.headers.get("X-Floorplan") != "1":
             return self.reply_json(403, {"error": "same-origin request required"})
-        return self.api(urlsplit(self.path).path, True)
+        path = urlsplit(self.path).path
+        if path == "/api/rules":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                require(0 < size <= 200_000, "invalid rules length")
+                payload = json.loads(self.rfile.read(size))
+                rules = payload.get("rules")
+                require(isinstance(rules, str), "rules must be a string")
+                raw_lang = str(payload.get("lang") or "").strip().lower()
+                lang = raw_lang if raw_lang in {"zh", "en"} else None
+                rp = self._rules_path(lang)
+                tmp = rp.with_suffix(".md.tmp")
+                tmp.write_text(rules.replace("\r\n", "\n"), encoding="utf-8", newline="\n")
+                tmp.replace(rp)
+                return self.reply_json(200, {
+                    "ok": True,
+                    "lang": lang or "zh",
+                    "rules": rules,
+                    "exists": True,
+                    "filename": rp.name,
+                    "path": str(rp.resolve()),
+                    "updatedAt": rp.stat().st_mtime,
+                })
+            except (ValueError, TypeError) as e:
+                return self.reply_json(400, {"error": str(e)})
+            except Exception as e:
+                return self.reply_json(500, {"error": str(e)})
+        return self.api(path, True)
 
     def api(self, path, post):
         store = Store(self.server.database)
@@ -333,6 +415,7 @@ def main():
         port = args.port if args.port is not None else (int(port_file.read_text()) if port_file.exists() else 0)
         with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
             server.database = args.db
+            server.work_dir = HERE
             print(f"Virtuoso Floorplan http://127.0.0.1:{server.server_port}/", flush=True)
             port_file.write_text(str(server.server_port))
             if args.open:

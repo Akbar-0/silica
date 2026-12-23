@@ -447,7 +447,7 @@ class Workflow(unittest.TestCase):
         # 5. Export oa-blueprint and verify strict 1:1 calibrationAudit & exact oaTerminals!
         bp_out = self.root / "bp_cal.json"
         bp = oa_workflow.export_oa_blueprint(self.work, "demo/cap_top", bp_out, agent_tag="test")
-        self.assertEqual(bp["schema"], "oa-blueprint-v1.3")
+        self.assertEqual(bp["schema"], "oa-blueprint-v1.4")
         self.assertTrue(bp["calibrationAudit"]["isStrictOneToOne"])
         self.assertEqual(bp["calibrationAudit"]["maxSizeMismatchUm"], 0.0)
         self.assertIn("PLUS", bp["blocks"][0]["oaTerminals"])
@@ -707,6 +707,318 @@ class Workflow(unittest.TestCase):
             check=True, capture_output=True, text=True,
         ).stdout)
         self.assertEqual(rep_after["overlaps"], 0)
+
+    def test_v1_4_0_firefox_compat_rules_api_and_guardrail(self):
+        """Verify v1.4.0 Linux Firefox ESR compatibility, bridge MIME & loopback host checks,
+        Agent General Rules persistence API, and SKILL no-premature-OA guardrail."""
+        sys.path.insert(0, str(PLUGIN / "scripts"))
+        import re
+        import bridge
+
+        # 1. Explicit MIME map avoids Linux /etc/mime.types text/plain blocking JS under nosniff
+        self.assertIn("javascript", bridge.Handler.extensions_map[".js"])
+        self.assertIn("text/css", bridge.Handler.extensions_map[".css"])
+        self.assertEqual(bridge.Handler.extensions_map[".svg"], "image/svg+xml")
+
+        # 2. valid_host allows IPv4/IPv6 loopback on any local port (for SSH port forwarding) & blocks remote hosts
+        class _FakeHandler:
+            def __init__(self, host):
+                self.headers = {"Host": host}
+        for ok_host in ("127.0.0.1:52806", "localhost:8080", "[::1]:52806", "localhost"):
+            self.assertTrue(bridge.Handler.valid_host(_FakeHandler(ok_host)), ok_host)
+        for bad_host in ("evil.example.com:80", "198.51.100.5:52806", "127.0.0.1.evil.com:80", ""):
+            self.assertFalse(bridge.Handler.valid_host(_FakeHandler(bad_host)), bad_host)
+
+        # 3. Zero Firefox ESR JS hazards in all web/*.js files (ignoring comment lines)
+        hazards = [
+            ("svg.clientWidth/Height", r"svg\.client(?:Width|Height)"),
+            ("AbortSignal.timeout", r"AbortSignal\.timeout"),
+            ("Object.hasOwn", r"Object\.hasOwn"),
+            ("Array.at", r"\.at\("),
+            ("replaceChildren", r"replaceChildren"),
+            ("structuredClone", r"structuredClone"),
+        ]
+        for js_file in (PLUGIN / "web").glob("*.js"):
+            for ln, line in enumerate(js_file.read_text(encoding="utf-8").splitlines(), 1):
+                code_part = line.split("//", 1)[0]
+                for label, rx in hazards:
+                    self.assertIsNone(
+                        re.search(rx, code_part),
+                        f"Firefox ESR hazard {label} found in {js_file.name}:{ln}: {line}",
+                    )
+
+        # 4. SKILL.md contains the hard rule against premature OA layout syncing, allows read-only reverse import, and requires reading snapshot.agentRules
+        skill_txt = (PLUGIN / "skills/virtuoso-floorplan/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("snapshot.agentRules", skill_txt)
+        self.assertIn("严禁提前同步 Virtuoso OA", skill_txt)
+        self.assertIn("反向导入", skill_txt)
+        self.assertIn("G/D/S/B", skill_txt)
+
+        # 5. Live HTTP test of per-language GET/POST /api/rules persisting to agent-rules.zh.md & agent-rules.en.md
+        tmp = Path(tempfile.mkdtemp(prefix="floorplan-test-v140-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        work = tmp / "work"
+        subprocess.run(
+            [sys.executable, str(PLUGIN / "scripts/floorplan.py"), "demo", "--work", str(work)],
+            check=True, capture_output=True, text=True,
+        )
+        srv = subprocess.Popen(
+            [sys.executable, str(PLUGIN / "scripts/bridge.py"), "--work", str(work), "serve", "--port", "0"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            line = srv.stdout.readline().strip()
+            self.assertIn("http://127.0.0.1:", line)
+            base_url = line.split()[-1].rstrip("/")
+            import urllib.request
+            for lang in ("zh", "en"):
+                with urllib.request.urlopen(f"{base_url}/api/rules?lang={lang}", timeout=5) as r:
+                    body = json.loads(r.read().decode("utf-8"))
+                    self.assertFalse(body["exists"])
+                    self.assertEqual(body["lang"], lang)
+                    self.assertEqual(body["rules"], "")
+
+            custom_zh = "# 中文自定义通则\n1. 仅在点击生成 Virtuoso 版图后写入 OA。\n"
+            req_zh = urllib.request.Request(
+                base_url + "/api/rules",
+                data=json.dumps({"lang": "zh", "rules": custom_zh}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-Floorplan": "1"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_zh, timeout=5) as r:
+                saved = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(saved["ok"])
+                self.assertEqual(saved["lang"], "zh")
+                self.assertEqual(saved["filename"], "agent-rules.zh.md")
+            self.assertEqual((work / "agent-rules.zh.md").read_text(encoding="utf-8"), custom_zh)
+
+            # Saving zh rules MUST NOT pollute en rules
+            with urllib.request.urlopen(base_url + "/api/rules?lang=en", timeout=5) as r:
+                en_body = json.loads(r.read().decode("utf-8"))
+                self.assertFalse(en_body["exists"])
+                self.assertEqual(en_body["rules"], "")
+
+            custom_en = "# Custom English Rules\n1. Never touch Virtuoso OA before Generate Virtuoso Layout.\n"
+            req_en = urllib.request.Request(
+                base_url + "/api/rules",
+                data=json.dumps({"lang": "en", "rules": custom_en}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-Floorplan": "1"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_en, timeout=5) as r:
+                saved_en = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(saved_en["ok"])
+                self.assertEqual(saved_en["lang"], "en")
+                self.assertEqual(saved_en["filename"], "agent-rules.en.md")
+            self.assertEqual((work / "agent-rules.en.md").read_text(encoding="utf-8"), custom_en)
+            with urllib.request.urlopen(base_url + "/api/rules?lang=en", timeout=5) as r:
+                en_body2 = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(en_body2["exists"])
+                self.assertEqual(en_body2["rules"], custom_en)
+        finally:
+            srv.terminate()
+            srv.wait(timeout=5)
+            if srv.stdout:
+                srv.stdout.close()
+            if srv.stderr:
+                srv.stderr.close()
+
+        # 6. check_routing.js must NOT pass when routing-plan.js is missing/empty (emptyRouting === true -> ok === false)
+        work_noroute = tmp / "work_noroute"
+        floorplan.publish(work_noroute, self.demo / "hierarchy.tsv", self.demo / "graphics.tsv", "demo", "receiver", self.profile)
+        empty_chk = subprocess.run(
+            ["node", str(PLUGIN / "scripts/check_routing.js"), str(work_noroute)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(empty_chk.returncode, 0)
+        empty_res = json.loads(empty_chk.stdout)
+        self.assertFalse(empty_res["ok"])
+        self.assertTrue(empty_res["emptyRouting"])
+        self.assertEqual(empty_res["routedMasters"], 0)
+
+        # 7. oa_workflow.py must report isStrictOneToOne=False when only a subset of leaf PDK blocks is calibrated
+        import oa_workflow
+        rep0 = fp_lib.report_module(work_noroute, "demo/input_pair")
+        target_blk = next(b for b in rep0["blocks"] if b.get("kind") != "sub")
+        design_path = work_noroute / "dist" / "design.js"
+        design_obj = fp_lib.load_js_object(design_path)
+        items = design_obj["cells"]["demo/input_pair"]["items"]
+        first_leaf = next(it for it in items if it["name"] == target_blk["owner"])
+        first_leaf["pcellCal"] = "demo_nmos_1"
+        cal_json = work_noroute / "dist" / "pcell-calibration.json"
+        cal_json.write_text(json.dumps({
+            "schema": "pcell-calibration-v1",
+            "variants": {
+                "demo_nmos_1": {
+                    "realSize": [target_blk["w"], target_blk["h"]],
+                    "originOffset": [0.0, 0.0],
+                    "terminals": {},
+                }
+            }
+        }), encoding="utf-8")
+        floorplan.script_data(design_path, "FLOORPLAN_DATA", design_obj)
+        bp_partial = oa_workflow.export_oa_blueprint(work_noroute, "demo/input_pair", tmp / "bp_partial.json", agent_tag="test")
+        audit = bp_partial["calibrationAudit"]
+        self.assertGreaterEqual(audit["calibratedLeafBlocks"], 1)
+        self.assertGreater(audit["leafPdkBlocks"], audit["calibratedLeafBlocks"])
+        self.assertGreater(audit["uncalibratedLeafCount"], 0)
+        self.assertEqual(audit["maxSizeMismatchUm"], 0.0)
+        self.assertFalse(audit["isStrictOneToOne"])
+
+        # 8. extract.py view-stop diagnostics + build_model.py STOP/WARN parsing & bus bit-order validation
+        import extract
+        import build_model
+        q_skill = extract.make_query("demo", "top", {"schematic_views": ["schematic_custom", "schematic"]}, "/tmp/h.tsv", "/tmp/g.tsv")
+        self.assertIn("missing_library", q_skill)
+        self.assertIn("missing_schematic_view", q_skill)
+        self.assertIn('"schematic_custom"', q_skill)
+
+        # Stepped bus & valid repeat/descending bus expand with 0 warnings; mismatched/concat/multi-dim flag busWarnings
+        self.assertEqual(build_model.vector("D<0:6:2>"), ["D<0>", "D<2>", "D<4>", "D<6>"])
+        self.assertEqual(build_model.vector("D<6:0:2>"), ["D<6>", "D<4>", "D<2>", "D<0>"])
+
+        diag_hier = tmp / "diag_hierarchy.tsv"
+        diag_hier.write_text(
+            "\n".join([
+                "CELL\tdemo\tarr_top\tnil",
+                "PIN\tDIN<3:0>\tinput",
+                "INST\tU<3:0>\tdemo\tunit_cell",
+                "NET\tIN\tDIN<3:0>",
+                "NET\tEVEN\tEV<0:6:2>",
+                "NET\tCLK\t<*4>CK",
+                "NET\tBAD_W\tWIDE<7:0>",
+                "NET\tBAD_CAT\tA<1:0>,B<1:0>",
+                "NET\tBAD_REP\t<*2>EN",
+                "INST\tGHOST\tmissing_lib\tmissing_block",
+                "STOP\tmissing_schematic_view\tmissing_lib\tmissing_block\tsymbol\tsymbol,layout",
+                "WARN\topen_failed\text_lib\tlocked_cell\tschematic",
+                "CELL\tdemo\tunit_cell\tnil",
+                "PIN\tIN\tinput",
+                "INST\tR0\tdemo_pdk\tres_poly",
+                "NET\tA\tIN",
+                "PAR\tw\t2u",
+                "PAR\tl\t4u",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        diag_profile = {
+            "primitive_libraries": ["demo_pdk"],
+            "devices": {
+                "demo_pdk/res_poly": {"kind": "res", "w": "w", "l": "l", "parameters": {}},
+            },
+        }
+        m_diag = build_model.build(diag_hier, "demo", "arr_top", diag_profile)
+        u_items = [it for it in m_diag["cells"]["demo/arr_top"]["items"] if it["name"].startswith("U<")]
+        self.assertEqual([it["name"] for it in u_items], ["U<3>", "U<2>", "U<1>", "U<0>"])
+        self.assertEqual([it["nets"]["IN"] for it in u_items], ["DIN<3>", "DIN<2>", "DIN<1>", "DIN<0>"])
+        self.assertEqual([it["nets"]["EVEN"] for it in u_items], ["EV<0>", "EV<2>", "EV<4>", "EV<6>"])
+        self.assertEqual([it["nets"]["CLK"] for it in u_items], ["CK", "CK", "CK", "CK"])
+        warn_ports = {w["port"]: w["reason"] for w in m_diag["diagnostics"]["busWarnings"]}
+        self.assertIn("BAD_W", warn_ports)
+        self.assertIn("bus_width_mismatch", warn_ports["BAD_W"])
+        self.assertIn("BAD_CAT", warn_ports)
+        self.assertEqual(warn_ports["BAD_CAT"], "complex_bus_expr")
+        self.assertIn("BAD_REP", warn_ports)
+        self.assertIn("repeat_count_mismatch", warn_ports["BAD_REP"])
+        self.assertEqual(len(m_diag["diagnostics"]["unresolvedStops"]), 1)
+        self.assertEqual(m_diag["diagnostics"]["unresolvedStops"][0]["reason"], "missing_schematic_view")
+        self.assertEqual(m_diag["diagnostics"]["unresolvedStops"][0]["availViews"], ["symbol", "layout"])
+        self.assertEqual(len(m_diag["diagnostics"]["captureWarnings"]), 1)
+
+        # 9. Verify check_routing.js hard via_enclosure DRC + style advisories (via_orientation, l_corner_stub, underfilled_via_overlap, transition_alignment)
+        #    and oa_workflow.py Auto Via policy, autoViaSites, and SKILL generator!
+        via_work = tmp / "work_via_audit"
+        subprocess.run(
+            [sys.executable, str(PLUGIN / "scripts/floorplan.py"), "demo", "--work", str(via_work)],
+            check=True, capture_output=True, text=True,
+        )
+        via_rev = fp_lib.load_design(via_work)["revision"]
+        via_rt_path = via_work / "dist" / "routing-plan.js"
+
+        def _run_via_case(routing_obj):
+            fp_lib.save_js_object(via_rt_path, "ROUTING_PLAN", {
+                "revision": via_rev, "edition": "test", "masters": {"demo/receiver": routing_obj},
+            })
+            p = subprocess.run(["node", str(PLUGIN / "scripts/check_routing.js"), str(via_work)], capture_output=True, text=True)
+            return p.returncode, json.loads(p.stdout)
+
+        # (a) Clean horizontal inline dual via -> ok=True, 0 violations, 0 advisories
+        rc, r_in = _run_via_case({
+            "wires": [["M2", "SIG", 1, 5, 5, 5, 1, "sig"], ["M3", "SIG", 5, 5, 9, 5, 1, "sig"]],
+            "vias": [["VIA23", "SIG", 4.75, 5, 0.22], ["VIA23", "SIG", 5.25, 5, 0.22]],
+            "ports": [{"name": "in", "net": "SIG", "x": 1, "y": 5, "layer": "M2"}, {"name": "out", "net": "SIG", "x": 9, "y": 5, "layer": "M3"}],
+            "guardRings": [],
+        })
+        self.assertEqual(rc, 0)
+        self.assertTrue(r_in["ok"])
+        self.assertEqual(r_in["totalAdvisories"], 0)
+
+        # (b) Crosswise dual via on horizontal wire -> hard ok=True, advisory via_orientation=1
+        rc, r_cw = _run_via_case({
+            "wires": [["M2", "SIG", 1, 5, 5, 5, 1, "sig"], ["M3", "SIG", 5, 5, 9, 5, 1, "sig"]],
+            "vias": [["VIA23", "SIG", 5, 4.75, 0.22], ["VIA23", "SIG", 5, 5.25, 0.22]],
+            "ports": [{"name": "in", "net": "SIG", "x": 1, "y": 5, "layer": "M2"}, {"name": "out", "net": "SIG", "x": 9, "y": 5, "layer": "M3"}],
+            "guardRings": [],
+        })
+        self.assertEqual(rc, 0)
+        self.assertEqual(r_cw["advisoryCounts"]["viaOrientation"], 1)
+
+        # (c) Via protruding outside 0.4 um wire -> hard DRC failure (viaEnclosure > 0, ok=False)
+        rc, r_enc = _run_via_case({
+            "wires": [["M2", "SIG", 1, 5, 5.25, 5, 0.4, "sig"], ["M3", "SIG", 4.75, 5, 9, 5, 0.4, "sig"]],
+            "vias": [["VIA23", "SIG", 5, 4.75, 0.22], ["VIA23", "SIG", 5, 5.25, 0.22]],
+            "ports": [{"name": "in", "net": "SIG", "x": 1, "y": 5, "layer": "M2"}, {"name": "out", "net": "SIG", "x": 9, "y": 5, "layer": "M3"}],
+            "guardRings": [],
+        })
+        self.assertNotEqual(rc, 0)
+        self.assertFalse(r_enc["ok"])
+        self.assertGreaterEqual(r_enc["counts"]["viaEnclosure"], 2)
+
+        # (d) Flush L vs T-head stub (0.6 um protrusion)
+        rc, r_fl = _run_via_case({
+            "wires": [["M2", "SIG", 1, 5, 5, 5, 1, "sig"], ["M3", "SIG", 5, 5, 5, 9, 1, "sig"]],
+            "vias": [["VIA23", "SIG", 5, 4.75, 0.22], ["VIA23", "SIG", 5, 5.25, 0.22]],
+            "ports": [{"name": "in", "net": "SIG", "x": 1, "y": 5, "layer": "M2"}, {"name": "out", "net": "SIG", "x": 5, "y": 9, "layer": "M3"}],
+            "guardRings": [],
+        })
+        self.assertEqual(rc, 0)
+        self.assertEqual(r_fl["totalAdvisories"], 0)
+
+        rc, r_st = _run_via_case({
+            "wires": [["M2", "SIG", 1, 5, 5, 5, 1, "sig"], ["M3", "SIG", 5, 4.4, 5, 9, 1, "sig"]],
+            "vias": [["VIA23", "SIG", 5, 4.75, 0.22], ["VIA23", "SIG", 5, 5.25, 0.22]],
+            "ports": [{"name": "in", "net": "SIG", "x": 1, "y": 5, "layer": "M2"}, {"name": "out", "net": "SIG", "x": 5, "y": 9, "layer": "M3"}],
+            "guardRings": [],
+        })
+        self.assertEqual(rc, 0)
+        self.assertEqual(r_st["advisoryCounts"]["lCornerStub"], 1)
+
+        # (e) 3x3 um wide M5/M6 overlap with single via -> underfilledViaOverlap=1 AND oa_blueprint marks preferAutoVia=True
+        rc, r_wd = _run_via_case({
+            "wires": [["M5", "SIG", 1, 5, 9, 5, 3, "sig"], ["M6", "SIG", 5, 1, 5, 9, 3, "sig"]],
+            "vias": [["VIA56", "SIG", 5, 5, 0.36]],
+            "ports": [
+                {"name": "p1", "net": "SIG", "x": 1, "y": 5, "layer": "M5"},
+                {"name": "p2", "net": "SIG", "x": 9, "y": 5, "layer": "M5"},
+                {"name": "p3", "net": "SIG", "x": 5, "y": 1, "layer": "M6"},
+                {"name": "p4", "net": "SIG", "x": 5, "y": 9, "layer": "M6"},
+            ],
+            "guardRings": [],
+        })
+        self.assertEqual(rc, 0)
+        self.assertEqual(r_wd["advisoryCounts"]["underfilledViaOverlap"], 1)
+
+        bp_av = oa_workflow.export_oa_blueprint(via_work, "demo/receiver", tmp / "bp_autovia.json", agent_tag="test")
+        self.assertEqual(bp_av["schema"], "oa-blueprint-v1.4")
+        self.assertTrue(bp_av["autoViaPolicy"]["options"]["useEntireOverlap"])
+        self.assertTrue(bp_av["autoViaPolicy"]["forbidBlindAllCrossings"])
+        self.assertEqual(len(bp_av["autoViaSites"]), 1)
+        self.assertTrue(bp_av["autoViaSites"][0]["preferAutoVia"])
+        self.assertGreaterEqual(bp_av["autoViaSites"][0]["expectedCols"], 3)
+        av_skill = oa_workflow.generate_auto_via_skill_procedure()
+        self.assertIn("viaGenerateViasAtPoint", av_skill)
+        self.assertIn("useEntireOverlap = t", av_skill)
+        self.assertIn("preventDRCWithNeighbors = t", av_skill)
 
 
 if __name__ == "__main__":

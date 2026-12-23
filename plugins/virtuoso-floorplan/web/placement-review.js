@@ -10,7 +10,7 @@ globalThis.PlacementReview=(()=>{
   // Untouched masters adopt the reviewed seed. Keep the complete internal
   // arrangement of a hand-edited master, including placements of its neighbours.
   function upgrade(saved,oldSeed,newSeed) {
-    const result=structuredClone(newSeed);
+    const result=JSON.parse(JSON.stringify(newSeed));
     for(const [name,initial] of Object.entries(oldSeed)) {
       const draft=saved?.[name];
       if(!draft)continue;
@@ -83,7 +83,9 @@ globalThis.PlacementReview=(()=>{
     return {current,reference,observations,referenceIntent:notes || "",
       wireMetric:"使用同层实例中心估计非电源网 HPWL（µm），略去 dummy 短接端对信号线长的贡献。保留独立体端、关断管漏端与疑似 MOS 电容负载。"};
   }
-  const intent="按当前整层电路安排功能区、关键连接和数字行。逐指复核匹配 MOS 的端子、指尺寸、组内间距、差分两侧重心和朝向，检查 ABBA / BAAB 的边缘环境。matchGroups 标出已核实的差分支路和仅按共源等条件识别的候选组。对照实际连接确认匹配意图，并结合手摆、外围阻挡及各组间冲突逐一复核。只检查最底层 MOS 和硬标单的物理交叠，模块允许互穿。优先保留合理手摆。";
+  const intent="仅在本轮摆放范围内调整器件。按主信号、反馈、偏置和实际电源域安排功能区与数字行，优先让相连端口相向，隔离时钟与高阻节点。按 PDK 和实测 PCell 预留井距、单环或双环、外环、宽电源干线及过孔阵。matchGroups 中的匹配候选要沿网表逐指核对 G/D/S/B、负载和极性，排除共模检测等不同功能支路，再检查匹配比、重心、两侧边缘及端口对称性。保留手摆锚点。模块外框重叠时展开检查底层器件、护环、端口、金属阻挡和布线通道，不能仅按外框判定冲突或通过。";
   const roundIntent="先读 userGuidance，结合当前坐标和选区落实本轮摆放意见，在回复中说明执行结果或具体冲突。按 dummyDevices 的端子证据辨认边缘器件，核对工艺型号、单元尺寸、所属阵列和两侧环境后再对称摆放。保留关断管的漏端负载及疑似 MOS 电容的栅端负载，不能仅凭短接推定所属匹配组。";
-  return {revisedSeed,upgrade,inspect,metrics,classifyDummy,dummyDevices,intent:roundIntent+intent};
+  const intentEn="Read userGuidance and agentRules first, then adjust only devices within the current scope. Organize functional regions and digital rows by signal flow, feedback, bias, and supply domains; face connected pins toward each other and isolate clocks from high-impedance nodes. Budget well spacing, single/dual/outer guard rings, wide power trunks, and via arrays using the PDK and measured PCells. Verify matchGroups per finger against G/D/S/B, loads, and polarity to exclude distinct roles such as common-mode sensors before checking ratios, centroids, edges, and pin symmetry. Preserve manual anchors and check underlying devices, guard rings, ports, metal blockages, and routing channels whenever subcell envelopes overlap.";
+  function getIntent(lang) { return lang==="en"?intentEn:(roundIntent+intent); }
+  return {revisedSeed,upgrade,inspect,metrics,classifyDummy,dummyDevices,intent:roundIntent+intent,getIntent};
 })();

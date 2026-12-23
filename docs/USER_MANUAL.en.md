@@ -1,6 +1,6 @@
 <p align="right"><strong>English</strong> | <a href="USER_MANUAL.md">简体中文</a></p>
 
-# Virtuoso Floorplan `v1.3.2` User Manual
+# Virtuoso Floorplan `v1.4.0` User Manual
 
 This manual is written for **analog / mixed-signal IC designers and research group members**, walking step-by-step through what to do in your **AI chat window** and in the **browser floorplanning workbench**.
 
@@ -35,10 +35,11 @@ This manual is written for **analog / mixed-signal IC designers and research gro
                    (browser workbench stays open for offline browsing and manual edits)
 ```
 
-> **Three Core Safety & Engineering Principles**:
-> 1. **Controlled Replica from Step 1 (Originals Strictly Read-Only)**: Never edit user-created cells directly; clone `<TOP>_<agent>` in the same library upfront so dummy additions, schematic edits, and OA write-back stay on one clean replica without switching ports.
-> 2. **Specify DRC / LVS / Antenna / PEX Rulefiles Early**: Saved once in `profile.json` and `dist/signoff-config.json` for both local pre-DRC checks and automated Calibre signoff.
-> 3. **1:1 True PCell Calibration + Native Pitch Abutment**: Measure real PDK PCell `bBox`, terminal layers, and cap plate blockages upfront so browser geometry matches Cadence Virtuoso 1:1.
+> **Four Core Safety & Engineering Principles**:
+> 1. **No Premature Virtuoso OA Sync**: During `Auto Floorplan`, `Auto Routing`, `Reverse Import`, and interactive layout planning, all iterations happen strictly inside the local web workbench—the agent must **never** prematurely write or roughly place devices in Virtuoso OA `layout` until you explicitly click **Generate Virtuoso Layout**.
+> 2. **Controlled Replica from Step 1 (Originals Strictly Read-Only)**: Never edit user-created cells directly; clone `<TOP>_<agent>` in the same library upfront so dummy additions, schematic edits, and OA write-back stay on one clean replica without switching ports.
+> 3. **Specify DRC / LVS / Antenna / PEX Rulefiles Early**: Saved once in `profile.json` and `dist/signoff-config.json` for both local pre-DRC checks and automated Calibre signoff.
+> 4. **Editable Bilingual Agent General Rules + Bilingual UI**: Click **Agent Rules** in the header anytime to view, customize, or reset the general rules (persisted per language to `<work>/agent-rules.zh.md` and `<work>/agent-rules.en.md`) automatically attached to every request; click **EN / 中文** to switch both the workbench UI and general rules language instantaneously without losing unsaved edits.
 
 ---
 
@@ -131,9 +132,10 @@ Every button click in the browser is queued in SQLite and automatically picked u
 
 | Action | Behavior |
 |---|---|
-| Click hierarchy tree / double-click subcell | Drill down into a subcell (use top breadcrumbs to navigate up) |
-| Drag block / `Ctrl`+click multi-select | Move single block or group; identical MOS / passive array units auto-snap edge-to-edge (hold `Alt` to disable snapping temporarily) |
-| `R` / `Shift+R` / `Ctrl+R` | Rotate 90° CW / flip horizontal (MY) / flip vertical (MX) around selection center |
+| Click tree / double-click subcell / double-click arrayed symbol in Schematic | Drill down into a subcell; double-clicking an arrayed subcell symbol (e.g. `A<8:0>`) in Schematic opens a member picker showing each bit's path, parent nets, and shared usage count |
+| `Ctrl+E` / top breadcrumbs | Return up one hierarchy level (Virtuoso-style shortcut) |
+| Drag block / `Ctrl`+click multi-select / repeated click on stacked blocks | Move single block or group (hold `Alt` to disable snapping); clicking repeatedly at the same spot when two or more blocks overlap cycles selection deterministically through all stacked blocks |
+| `R` / `Shift+R` / `Ctrl+R` / `u` | Rotate 90° CW / flip horizontal (MY) / flip vertical (MX) / undo last placement edit (suppressed while typing or when modals are open) |
 | Click schematic symbol / wire | Bidirectionally highlight all corresponding fingers, array units, or connected devices on the layout |
 | Toolbar **Show Routing (`显示连线`)** | Toggle Guard Rings (with body-tie lines), multi-layer metals, vias, and ports |
 | Bottom-right layer legend (`M1`, `M2`, `Via`…) | Toggle individual metal/via/guard-ring layers on and off |

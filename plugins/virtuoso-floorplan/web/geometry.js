@@ -33,7 +33,7 @@ globalThis.Floorplan = (() => {
       const pool = groups.get(key).sort(byName);
       while (pool.length) {
         let best = 0, score = -1;
-        const prev = out.at(-1);
+        const prev = out.length ? out[out.length - 1] : undefined;
         if (prev) {
           for (let i=0; i<pool.length; i++) {
             let common = 0;

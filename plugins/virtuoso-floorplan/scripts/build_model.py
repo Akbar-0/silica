@@ -168,37 +168,74 @@ def leaf(i, rule, cal_variants=None):
 
 
 def vector(s):
-    match = re.fullmatch(r"(.+)<(\d+):(\d+)>", s)
+    match = re.fullmatch(r"([^<>,{}]+)<(\d+):(\d+)(?::(\d+))?>", s)
     if not match:
         return [s]
     a, b = int(match[2]), int(match[3])
-    step = 1 if a <= b else -1
-    return [f"{match[1]}<{n}>" for n in range(a,b+step,step)]
+    stride = int(match[4]) if match[4] else 1
+    if stride <= 0:
+        return [s]
+    step = stride if a <= b else -stride
+    return [f"{match[1]}<{n}>" for n in range(a, b + (1 if step > 0 else -1), step)]
 
 
-def expand(i):
+def resolve_port_nets(net, count):
+    """Expand a Virtuoso net expression across an arrayed instance of width `count`.
+    Returns (list_of_len_count, optional_warning_reason).
+    Complex/concatenated/multi-dimensional/mismatched bus expressions are preserved
+    as-is AND flagged with a warning reason so callers never silently assume bit-exact routing.
+    """
+    if count <= 1:
+        return [net], None
+    repeat = re.fullmatch(r"<\*(\d+)>(.+)", net)
+    if repeat:
+        nrep = int(repeat[1])
+        inner = repeat[2]
+        if nrep == count and not any(ch in inner for ch in ",{}") and inner.count("<") <= 1:
+            return [inner] * count, None
+        return [net] * count, f"repeat_count_mismatch:{nrep}!={count}"
+    if any(ch in net for ch in ",{}") or net.count("<") > 1 or net.count(">") > 1:
+        return [net] * count, "complex_bus_expr"
+    bus = vector(net)
+    if len(bus) == count:
+        return bus, None
+    if len(bus) > 1:
+        return [net] * count, f"bus_width_mismatch:{len(bus)}!={count}"
+    if ":" in net and "<" in net and ">" in net:
+        return [net] * count, "unparsed_bus_expr"
+    return [net] * count, None
+
+
+def expand(i, bus_warnings=None, cell_key=None):
     names = vector(i["name"])
+    count = len(names)
+    port_expanded = {}
+    item_warnings = []
+    for port, raw_net in i["nets"].items():
+        vals, warn = resolve_port_nets(raw_net, count)
+        port_expanded[port] = vals
+        if warn:
+            wrec = dict(port=port, expr=raw_net, instanceCount=count, reason=warn)
+            item_warnings.append(wrec)
+            if bus_warnings is not None:
+                bus_warnings.append(dict(cell=cell_key or "", instance=i["name"], master=i["master"], **wrec))
     for index, name in enumerate(names):
-        nets = {}
-        for port, net in i["nets"].items():
-            repeat = re.fullmatch(r"<\*(\d+)>(.+)", net)
-            if repeat and int(repeat[1]) == len(names):
-                net = repeat[2]
-            elif len(names) > 1:
-                bus = vector(net)
-                if len(bus) == len(names):
-                    net = bus[index]
-            nets[port] = net
-        result=dict(i,name=name,nets=nets)
+        nets = {port: port_expanded[port][index] for port in i["nets"]}
+        result = dict(i, name=name, nets=nets)
+        if item_warnings:
+            result["busWarnings"] = item_warnings
         if "deviceNets" in i:
-            aliases=i.get("pinAliases",{})
-            result["deviceNets"]={aliases.get(pin,pin):net for pin,net in nets.items()}
+            aliases = i.get("pinAliases", {})
+            result["deviceNets"] = {aliases.get(pin, pin): net for pin, net in nets.items()}
         yield result
 
 
 def build(source, lib, top, profile):
     cells = {}
     hard_leaves = {}
+    capture_warnings = []
+    unresolved_stops = []
+    bus_warnings = []
     for line in source.read_text(encoding="utf-8").splitlines():
         op, *fields = line.split("\t")
         if op == "CELL":
@@ -219,6 +256,25 @@ def build(source, lib, top, profile):
             coords = list(map(float, re.findall(NUMERIC, fields[0])))
             x,y,r,t = coords
             hard_leaves[item["master"]] = dict(pins=[],items=[],hard=True,layoutOnly=True,layout=[r-x,t-y,fields[1]])
+        elif op == "STOP":
+            reason = fields[0] if fields else "unknown"
+            stop_info = dict(
+                reason=reason,
+                lib=fields[1] if len(fields) > 1 else "",
+                cell=fields[2] if len(fields) > 2 else "",
+                symView=fields[3] if len(fields) > 3 else "",
+                availViews=[v for v in (fields[4].split(",") if len(fields) > 4 and fields[4] else []) if v],
+            )
+            item["stop"] = stop_info
+            if reason in {"missing_library", "missing_cell", "missing_schematic_view", "open_failed"}:
+                unresolved_stops.append(dict(parent=key, instance=item["name"], master=item["master"], **stop_info))
+        elif op == "WARN":
+            capture_warnings.append(dict(
+                reason=fields[0] if fields else "warn",
+                lib=fields[1] if len(fields) > 1 else "",
+                cell=fields[2] if len(fields) > 2 else "",
+                view=fields[3] if len(fields) > 3 else "",
+            ))
         elif op == "NET":
             item["nets"][fields[0]] = fields[1]
         elif op in ("PAR","PROP"):
@@ -241,7 +297,7 @@ def build(source, lib, top, profile):
                 if i["master"].split("/")[0] in std:
                     raise ValueError("No measured layout for standard cell "+i["master"])
                 i = leaf(i,profile.get("devices",{}).get(i["master"],{}),profile.get("pcell_calibration",{}).get("variants",{}))
-            items.extend(expand(i))
+            items.extend(expand(i, bus_warnings=bus_warnings, cell_key=key))
         if len(items) != len({i["name"] for i in items}):
             raise ValueError("Duplicate instance")
         cell["items"] = items
@@ -268,6 +324,11 @@ def build(source, lib, top, profile):
     visit(lib+"/"+top,set())
     if visited!=set(cells):raise ValueError("Snapshot contains unrelated cells")
     # Capture visits the selected top before traversing its child masters.
-    return dict(top=next(iter(cells)), stamp=datetime.now().strftime("%Y%m%d"), revision=sha256(source.read_bytes()).hexdigest()[:16], cells=cells)
+    diagnostics = dict(
+        unresolvedStops=unresolved_stops,
+        captureWarnings=capture_warnings,
+        busWarnings=bus_warnings,
+    )
+    return dict(top=next(iter(cells)), stamp=datetime.now().strftime("%Y%m%d"), revision=sha256(source.read_bytes()).hexdigest()[:16], cells=cells, diagnostics=diagnostics)
 
 

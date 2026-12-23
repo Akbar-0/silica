@@ -178,9 +178,244 @@ async function main() {
     assert.equal(worker("reply", job6.id, job6.claim, "--file", ans6).status, "ready");
     await page.locator("#requestStatus").filter({ hasText: /已核验新版 planHash/ }).waitFor();
 
+    // 9. Verify v1.4.0 bilingual Agent General Rules modal saves per-language files (agent-rules.zh.md / agent-rules.en.md)
+    //    and Reset Default does NOT overwrite files until Save is clicked.
+    await page.locator("#openRules").click();
+    await page.locator("#rulesModal").waitFor({ state: "visible" });
+    const defaultZhRules = await page.locator("#rulesEditor").inputValue();
+    assert.match(defaultZhRules, /严禁.*Virtuoso OA/);
+    assert.match(defaultZhRules, /G\/D\/S\/B/);
+    assert.match(defaultZhRules, /反向导入只读/);
+    const customZhRules = defaultZhRules + "\n8. 自定义中文规则：M4 优先水平走线。";
+    await page.locator("#rulesEditor").fill(customZhRules);
+    await page.locator("#rulesReset").click();
+    assert.equal(await page.locator("#rulesEditor").inputValue(), defaultZhRules);
+    assert.equal(fs.existsSync(path.join(work, "agent-rules.zh.md")), false);
+    await page.locator("#rulesEditor").fill(customZhRules);
+    await page.locator("#rulesSave").click();
+    await page.locator("#rulesStatus").filter({ hasText: /agent-rules\.zh\.md/ }).waitFor();
+    await page.locator("#rulesClose").click();
+    await page.locator("#rulesModal").waitFor({ state: "hidden" });
+    assert.equal(fs.readFileSync(path.join(work, "agent-rules.zh.md"), "utf8"), customZhRules);
+
+    // 10. Verify v1.4.0 live bilingual UI toggle (中文 <-> EN) immediately switches General Rules to English
+    //     even after custom Chinese rules were saved, and persists English rules separately!
+    await page.locator("#toggleLang").click();
+    assert.equal(await page.locator("#brandText").innerText(), "Floorplan");
+    assert.equal(await page.locator("#openRules").innerText(), "Agent Rules");
+    assert.equal(await page.locator("#reverseImportText").innerText(), "Reverse Import");
+    assert.equal(await page.locator("#generateOaText").innerText(), "Generate Virtuoso Layout");
+    assert.equal(await page.locator("#schTitle").innerText(), "Schematic");
+    // Open rules modal in English mode -> MUST display English rules, NOT custom Chinese text
+    await page.locator("#openRules").click();
+    await page.locator("#rulesModal").waitFor({ state: "visible" });
+    const defaultEnRules = await page.locator("#rulesEditor").inputValue();
+    assert.match(defaultEnRules, /Layout collaboration rules/);
+    assert.match(defaultEnRules, /Never write or sync Virtuoso OA layout early/);
+    assert.match(defaultEnRules, /G\/D\/S\/B/);
+    assert.ok(!defaultEnRules.includes("自定义中文规则"), "English mode must not show custom Chinese rules");
+    const customEnRules = defaultEnRules + "\n8. Custom English rule: keep M4 strictly horizontal.";
+    await page.locator("#rulesEditor").fill(customEnRules);
+    await page.locator("#rulesSave").click();
+    await page.locator("#rulesStatus").filter({ hasText: /agent-rules\.en\.md/ }).waitFor();
+    await page.locator("#rulesClose").click();
+    await page.locator("#rulesModal").waitFor({ state: "hidden" });
+    assert.equal(fs.readFileSync(path.join(work, "agent-rules.en.md"), "utf8"), customEnRules);
+    // Submit an action in English mode -> snapshot.agentRules uses English rules & English intent!
+    await page.locator("#auto").click();
+    await page.locator("#requestStatus").filter({ hasText: /Queued.*Auto Floorplan/ }).waitFor();
+    const job7 = worker("wait", "--seconds", "0");
+    assert.equal(job7.snapshot.agentRulesLang, "en");
+    assert.equal(job7.snapshot.agentRules, customEnRules);
+    assert.match(job7.snapshot.intent, /Read userGuidance and agentRules first/);
+    const ans7 = path.join(tmp, "answer7.json");
+    fs.writeFileSync(ans7, JSON.stringify({ moves: [], reason: "Verified bilingual rules & English UI" }));
+    assert.equal(worker("reply", job7.id, job7.claim, "--file", ans7).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /Verified bilingual rules & English UI/ }).waitFor();
+    // Toggle back to Chinese -> submitting an action sends custom Chinese rules!
+    await page.locator("#toggleLang").click();
+    assert.equal(await page.locator("#brandText").innerText(), "版图绘制");
+    await page.locator("#auto").click();
+    await page.locator("#requestStatus").filter({ hasText: /已排队/ }).waitFor();
+    const job8 = worker("wait", "--seconds", "0");
+    assert.equal(job8.snapshot.agentRulesLang, "zh");
+    assert.equal(job8.snapshot.agentRules, customZhRules);
+    const ans8 = path.join(tmp, "answer8.json");
+    fs.writeFileSync(ans8, JSON.stringify({ moves: [], reason: "已核验中文规则回切" }));
+    assert.equal(worker("reply", job8.id, job8.claim, "--file", ans8).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /已核验中文规则回切/ }).waitFor();
+
+    // 11. Verify v1.4.0 Virtuoso shortcuts (Ctrl+E up a level, u undo) & overlapping-block click cycling!
+    // First navigate into receiver/A and rotate RD with 'r', then undo with 'u', then return to receiver with Ctrl+E
+    await page.locator('#svg g[data-block="receiver/A/RD"]').click();
+    const rdBeforeUndo = await page.evaluate(() => {
+      const k = Object.keys(localStorage).find(x => x.startsWith("virtuoso-floorplan:layout:"));
+      return k ? JSON.parse(localStorage[k])?.["demo/input_pair"]?.RD : null;
+    });
+    await page.keyboard.press("r");
+    const rdAfterRot = await page.evaluate(() => {
+      const k = Object.keys(localStorage).find(x => x.startsWith("virtuoso-floorplan:layout:"));
+      return k ? JSON.parse(localStorage[k])?.["demo/input_pair"]?.RD : null;
+    });
+    assert.notEqual(rdAfterRot[2], (rdBeforeUndo || [0, 0, 0])[2], "'r' must rotate selected block");
+    // Typing 'u' inside guidance textarea must NOT trigger undo
+    await page.locator("#guidance").focus();
+    await page.keyboard.type("u");
+    assert.equal(await page.locator("#guidance").inputValue(), "u");
+    await page.locator("#guidance").fill("");
+    await page.locator("#svg").focus();
+    // Pressing 'u' on canvas MUST undo the rotation
+    await page.keyboard.press("u");
+    const rdAfterUndo = await page.evaluate(() => {
+      const k = Object.keys(localStorage).find(x => x.startsWith("virtuoso-floorplan:layout:"));
+      return k ? JSON.parse(localStorage[k])?.["demo/input_pair"]?.RD : null;
+    });
+    assert.equal(rdAfterUndo[2], (rdBeforeUndo || [0, 0, 0])[2], "'u' must undo last edit");
+    // Ctrl+E inside receiver/A MUST pop back up to parent 'receiver'
+    assert.equal(await page.locator("#cellName").innerText(), "input_pair");
+    await page.keyboard.press("Control+e");
+    await page.locator('#svg g[data-block="receiver/A"]').waitFor();
+    assert.equal(await page.locator("#cellName").innerText(), "receiver");
+
+    // Overlapping-block click cycling: drag QA@1.2 right onto QA@1.1 (holding Alt for free placement)
+    // and verify repeated clicks at the overlap center cycle deterministically through both blocks!
+    await page.goto(url + "?overlap#instance=receiver/A");
+    const b1Path = "receiver/A/QA@1.1", b2Path = "receiver/A/QA@1.2";
+    await page.locator(`#svg g[data-block="${b1Path}"]`).waitFor();
+    const box1 = await page.locator(`#svg g[data-block="${b1Path}"]`).boundingBox();
+    const box2 = await page.locator(`#svg g[data-block="${b2Path}"]`).boundingBox();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box1.x + box1.width / 2, box1.y + box1.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await page.locator("#overlapWarning").waitFor({ state: "visible" });
+    const clickX = box1.x + box1.width / 2;
+    const clickY = box1.y + box1.height / 2;
+    const sel0 = await page.locator('#svg g[data-selected="true"]').getAttribute("data-block");
+    await page.mouse.click(clickX, clickY);
+    const sel1 = await page.locator('#svg g[data-selected="true"]').getAttribute("data-block");
+    await page.mouse.click(clickX, clickY);
+    const sel2 = await page.locator('#svg g[data-selected="true"]').getAttribute("data-block");
+    await page.mouse.click(clickX, clickY);
+    const sel3 = await page.locator('#svg g[data-selected="true"]').getAttribute("data-block");
+    assert.notEqual(sel0, sel1, `Click on overlapping blocks must switch away from ${sel0}`);
+    assert.notEqual(sel1, sel2, `Repeated click on overlapping blocks must switch selection (got ${sel1} twice)`);
+    assert.ok([b1Path, b2Path].includes(sel1));
+    assert.ok([b1Path, b2Path].includes(sel2));
+    assert.equal(sel3, sel1, "Third click must cycle back deterministically");
+    // Undo the overlap drag with 'u' so workspace returns clean!
+    await page.keyboard.press("u");
+    await page.locator("#overlapWarning").waitFor({ state: "hidden" });
+
+    // 12. Verify Schematic double-click on an arrayed subcell (U<2:0>) opens member picker modal & enters chosen bit!
+    const arrWork = path.join(tmp, "arr_work");
+    const arrHier = path.join(tmp, "arr_hier.tsv");
+    const arrGfx = path.join(tmp, "arr_gfx.tsv");
+    const arrProf = path.join(tmp, "arr_prof.json");
+    fs.writeFileSync(arrHier, [
+      "CELL\tdemo\tarr_top\tnil",
+      "PIN\tDIN<2:0>\tinput",
+      "INST\tU<2:0>\tdemo\tunit_sub",
+      "NET\tIN\tDIN<2:0>",
+      "NET\tVDD\tVDD",
+      "CELL\tdemo\tunit_sub\tnil",
+      "PIN\tIN\tinput",
+      "PIN\tVDD\tinputOutput",
+      "INST\tR0\tdemo_pdk\tres_poly",
+      "NET\tA\tIN",
+      "NET\tB\tVDD",
+      "PAR\tw\t2u",
+      "PAR\tl\t4u"
+    ].join("\n") + "\n");
+    fs.writeFileSync(arrGfx, [
+      'CELL\t("demo" "arr_top" ((0 0) (10 7)))',
+      'SYM\t(1 ((0 0) (3 2)) 0)',
+      'S\t("rect" "instance" "drawing" ((0 0) (3 2)))',
+      'S\t("rect" "device" "drawing" ((0 0) (3 2)))',
+      'INST\t("U<2:0>" "demo" "unit_sub" 1 ((2 3) "R0" 1) ((2 3) (5 5)))',
+      'PINS\t("U<2:0>" (("IN" "DIN<2:0>") ("VDD" "VDD")))',
+      'CELL\t("demo" "unit_sub" ((0 0) (10 7)))',
+      'SYM\t(1 ((0 0) (2 1)) 0)',
+      'S\t("rect" "instance" "drawing" ((0 0) (2 1)))',
+      'S\t("rect" "device" "drawing" ((0 0) (2 1)))',
+      'INST\t("R0" "demo_pdk" "res_poly" 1 ((3 3) "R0" 1) ((3 3) (5 4)))',
+      'PINS\t("R0" (("A" "IN") ("B" "VDD")))'
+    ].join("\n") + "\n");
+    fs.writeFileSync(arrProf, JSON.stringify({
+      primitive_libraries: ["demo_pdk"],
+      devices: { "demo_pdk/res_poly": { kind: "res", w: "w", l: "l", parameters: {} } }
+    }));
+    execFileSync(python, ["-B", path.join(root, "scripts/floorplan.py"), "import", "--work", arrWork, "--hierarchy", arrHier, "--graphics", arrGfx, "--lib", "demo", "--top", "arr_top", "--profile", arrProf], { env });
+    const arrSrv = spawn(python, ["-B", path.join(root, "scripts/bridge.py"), "--work", arrWork, "serve", "--port", "0"], { env, stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      const arrUrl = await new Promise((resolve, reject) => {
+        arrSrv.stdout.on("data", chunk => {
+          const m = chunk.toString().match(/http:\/\/127\.0\.0\.1:\d+\//);
+          if (m) resolve(m[0]);
+        });
+        arrSrv.on("exit", code => reject(new Error("arrSrv exited " + code)));
+      });
+      const arrPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await arrPage.goto(arrUrl);
+      const sym = arrPage.locator('#schSvg rect[data-symbol="U<2:0>"]');
+      await sym.waitFor();
+      // Single click selects all 3 arrayed members and stays in arr_top
+      await sym.click();
+      assert.equal(await arrPage.locator("#cellName").innerText(), "arr_top");
+      assert.equal(await arrPage.locator('#svg g[data-selected="true"]').count(), 3);
+      // Wait past the 420ms double-click window before performing a clean double-click
+      await arrPage.waitForTimeout(480);
+      // Double click opens #arrayModal listing U<2>, U<1>, U<0> with parent nets
+      await sym.dblclick();
+      await arrPage.locator("#arrayModal").waitFor({ state: "visible" });
+      if (process.env.SAVE_ARRAY_MODAL_PNG) {
+        await arrPage.screenshot({ path: process.env.SAVE_ARRAY_MODAL_PNG });
+      }
+      assert.equal(await arrPage.locator("#arrayMemberList button.array-item").count(), 3);
+      const item1Text = await arrPage.locator('#arrayMemberList button[data-array-member="arr_top/U<1>"]').innerText();
+      assert.match(item1Text, /IN=DIN<1>/);
+      // Click U<1> -> closes modal and enters demo/unit_sub at path arr_top/U<1>
+      await arrPage.locator('#arrayMemberList button[data-array-member="arr_top/U<1>"]').click();
+      await arrPage.locator("#arrayModal").waitFor({ state: "hidden" });
+      assert.equal(await arrPage.locator("#cellName").innerText(), "unit_sub");
+      assert.match(await arrPage.locator("#crumb").innerText(), /U<1>/);
+      // Ctrl+E pops right back to arr_top!
+      await arrPage.keyboard.press("Control+e");
+      await arrPage.locator('#svg g[data-block="arr_top/U<1>"]').waitFor();
+      assert.equal(await arrPage.locator("#cellName").innerText(), "arr_top");
+      await arrPage.close();
+    } finally {
+      if (arrSrv.exitCode === null) {
+        const stopped = once(arrSrv, "exit");
+        arrSrv.kill();
+        await stopped;
+      }
+    }
+
+    // 13. Simulate Linux Firefox SVG bug (svg.clientWidth === 0 && svg.clientHeight === 0) and verify blocks & routing still render
+    const ffPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const ffErrors = [];
+    ffPage.on("pageerror", err => ffErrors.push(err.message));
+    await ffPage.addInitScript(() => {
+      Object.defineProperty(SVGSVGElement.prototype, "clientWidth", { get: () => 0 });
+      Object.defineProperty(SVGSVGElement.prototype, "clientHeight", { get: () => 0 });
+    });
+    await ffPage.goto(url + "?lang=en#instance=receiver/A");
+    await ffPage.locator('#svg g[data-block="receiver/A/RD"]').waitFor();
+    await ffPage.locator("#toggleRouting").click();
+    await ffPage.locator('#svg [data-routing-layer="metals"] rect').first().waitFor();
+    const ffMetalCount = await ffPage.locator('#svg [data-routing-layer="metals"] rect').count();
+    assert.ok(ffMetalCount >= 4, `Expected >=4 rendered metal rects even when svg.clientWidth===0, got ${ffMetalCount}`);
+    const ffBlockBox = await ffPage.locator('#svg g[data-block="receiver/A/RD"]').boundingBox();
+    assert.ok(ffBlockBox && ffBlockBox.x > 0 && ffBlockBox.y > 0, "Block must render inside visible canvas when svg.clientWidth===0");
+    assert.deepEqual(ffErrors, []);
+    await ffPage.close();
+
     assert.equal(worker("release").bound, false);
     assert.deepEqual(errors, []);
-    console.log("Passed v1.3.2 full browser regression: routing overlay, layer filters, net trace, all 4 actions, independentReview toggle, planHash cache isolation, shared placement, and release.");
+    console.log("Passed v1.4.0 full browser regression: bilingual toggle, Agent Rules modal & snapshot attachment, Firefox svg.clientWidth=0 resilience, routing overlay, all 4 actions, planHash isolation, and release.");
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

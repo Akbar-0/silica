@@ -181,7 +181,14 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
   }
 
   const violations = [];
-  const counts = { width: 0, short: 0, spacing: 0, viaSpacing: 0, crossHierarchyShort: 0, devicePlateShort: 0, openNet: 0, floatingDrop: 0, importedInternal: 0 };
+  const advisories = [];
+  const counts = {
+    width: 0, short: 0, spacing: 0, viaSpacing: 0, viaEnclosure: 0,
+    crossHierarchyShort: 0, devicePlateShort: 0, openNet: 0, floatingDrop: 0, importedInternal: 0
+  };
+  const advisoryCounts = {
+    viaEnclosureMargin: 0, viaOrientation: 0, transitionAlignment: 0, lCornerStub: 0, underfilledViaOverlap: 0
+  };
 
   // 1. Minimum metal width
   for (const m of metals) {
@@ -389,19 +396,235 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
         }
       }
     }
+
+    // 5. Via enclosure (hard DRC when cut protrudes outside covering same-net metal; margin advisory if < viaEnclosure),
+    //    plus structured style advisories (inline dual-via direction, coaxial/matched-width transitions,
+    //    un-flushed L-corner stubs, and underfilled wide adjacent-layer overlaps).
+    const adjPair = (l1, l2) => {
+      const m1 = /^M(\d+)$/i.exec(l1 || ""), m2 = /^M(\d+)$/i.exec(l2 || "");
+      return Boolean(m1 && m2 && Math.abs(Number(m1[1]) - Number(m2[1])) === 1);
+    };
+    const isHoriz = w => Math.abs(w.x1 - w.x0) >= Math.abs(w.y1 - w.y0);
+    const segLen = w => Math.hypot(w.x1 - w.x0, w.y1 - w.y0);
+    const rectInter = (a, b) => {
+      const x0 = Math.max(a[0], b[0]), y0 = Math.max(a[1], b[1]);
+      const x1 = Math.min(a[2], b[2]), y1 = Math.min(a[3], b[3]);
+      return (x1 > x0 + tol && y1 > y0 + tol) ? [x0, y0, x1, y1] : null;
+    };
+    const round3 = v => Math.round(v * 1000) / 1000;
+
+    for (const [net, wlist] of netWires.entries()) {
+      const vlist = netVias.get(net) || [];
+      const plist = netPorts.get(net) || [];
+      const blist = netBoxes.get(net) || [];
+      const subMetalsNet = metals.filter(m => m.source !== rootNode.id && m.net === net);
+
+      // 5a. Via enclosure check on explicit same-net wires covering each via
+      for (const v of vlist) {
+        const sz = v.size ?? (rules.viaSize[v.vtype] ?? 0.22);
+        const hsz = sz * 0.5;
+        const vBox = [v.x - hsz, v.y - hsz, v.x + hsz, v.y + hsz];
+        for (const lyr of v.layers) {
+          const sameLayerWires = wlist.filter(w => w.layer === lyr);
+          if (!sameLayerWires.length) continue;
+          // Find same-net wires on this layer that overlap/touch the via cut (or nearest within half-wire + via)
+          let bestEnc = -Infinity;
+          let bestWire = null;
+          let touchAny = false;
+          for (const w of sameLayerWires) {
+            const g = boxGap(vBox, w.rect);
+            if (g <= sz * 1.5) {
+              touchAny = true;
+              const enc = Math.min(
+                vBox[0] - w.rect[0],
+                w.rect[2] - vBox[2],
+                vBox[1] - w.rect[1],
+                w.rect[3] - vBox[3]
+              );
+              if (enc > bestEnc) { bestEnc = enc; bestWire = w; }
+            }
+          }
+          if (!touchAny) continue;
+          const minEnc = rules.viaEnclosure[lyr] ?? 0.05;
+          if (bestEnc < -tol) {
+            counts.viaEnclosure++;
+            if (violations.length < 100) {
+              violations.push({
+                type: "via_enclosure", layer: lyr, vtype: v.vtype, net,
+                x: round3(v.x), y: round3(v.y), enclosure: round3(bestEnc), minEnclosure: minEnc
+              });
+            }
+          } else if (bestEnc + tol < minEnc && bestWire) {
+            // Check whether end-of-line asymmetric enclosure (one axis >= minEnc) is satisfied
+            const encX = Math.min(vBox[0] - bestWire.rect[0], bestWire.rect[2] - vBox[2]);
+            const encY = Math.min(vBox[1] - bestWire.rect[1], bestWire.rect[3] - vBox[3]);
+            if (Math.max(encX, encY) + tol < minEnc) {
+              advisoryCounts.viaEnclosureMargin++;
+              if (advisories.length < 100) {
+                advisories.push({
+                  type: "via_enclosure_margin", layer: lyr, vtype: v.vtype, net,
+                  x: round3(v.x), y: round3(v.y), enclosure: round3(bestEnc), minEnclosure: minEnc
+                });
+              }
+            }
+          }
+        }
+      }
+
+      // 5b. Pairwise adjacent-layer overlaps with explicit via intent (style & fill checks)
+      const checkedPairs = new Set();
+      for (let i = 0; i < wlist.length; i++) {
+        for (let j = i + 1; j < wlist.length; j++) {
+          const a = wlist[i], b = wlist[j];
+          if (!adjPair(a.layer, b.layer)) continue;
+          const ov = rectInter(a.rect, b.rect);
+          if (!ov) continue;
+          const ovVias = vlist.filter(v =>
+            v.layers.includes(a.layer) && v.layers.includes(b.layer) &&
+            v.x >= ov[0] - 0.5 && v.x <= ov[2] + 0.5 && v.y >= ov[1] - 0.5 && v.y <= ov[3] + 0.5
+          );
+          if (!ovVias.length) continue;
+          const pairKey = `${i}:${j}`;
+          if (checkedPairs.has(pairKey)) continue;
+          checkedPairs.add(pairKey);
+
+          const vtype = ovVias[0].vtype;
+          const sz = rules.viaSize[vtype] ?? ovVias[0].size ?? 0.22;
+          const sp = rules.viaSpacing[vtype] ?? 0.24;
+          const enc = Math.max(rules.viaEnclosure[a.layer] ?? 0.05, rules.viaEnclosure[b.layer] ?? 0.05);
+          const ow = ov[2] - ov[0], oh = ov[3] - ov[1];
+
+          // (i) Underfilled wide overlap check (only where explicit via intent already exists)
+          const availW = ow - 2 * enc;
+          const availH = oh - 2 * enc;
+          const maxCols = availW + tol >= sz ? Math.floor((availW + sp + tol) / (sz + sp)) : 0;
+          const maxRows = availH + tol >= sz ? Math.floor((availH + sp + tol) / (sz + sp)) : 0;
+          const capacity = maxCols * maxRows;
+          if (capacity >= 4 && ovVias.length < Math.min(capacity, Math.max(2, Math.floor(capacity * 0.5)))) {
+            advisoryCounts.underfilledViaOverlap++;
+            if (advisories.length < 100) {
+              advisories.push({
+                type: "underfilled_via_overlap", net, layers: [a.layer, b.layer], vtype,
+                overlapSize: [round3(ow), round3(oh)], actualVias: ovVias.length, maxCapacity: capacity,
+                center: [round3((ov[0] + ov[2]) * 0.5), round3((ov[1] + ov[3]) * 0.5)]
+              });
+            }
+          }
+
+          // (ii) Straight collinear transition: dual-via inline direction & coaxial/matched-width check
+          const aH = isHoriz(a), bH = isHoriz(b);
+          if (aH === bH && segLen(a) > a.width * 0.5 && segLen(b) > b.width * 0.5) {
+            if (ovVias.length >= 2) {
+              const vxMin = Math.min(...ovVias.map(v => v.x)), vxMax = Math.max(...ovVias.map(v => v.x));
+              const vyMin = Math.min(...ovVias.map(v => v.y)), vyMax = Math.max(...ovVias.map(v => v.y));
+              const spanX = vxMax - vxMin, spanY = vyMax - vyMin;
+              // Single-row / dual-via array oriented perpendicular to straight wire direction
+              if (aH && spanY > spanX + 0.05 && spanX < sz * 0.5) {
+                advisoryCounts.viaOrientation++;
+                if (advisories.length < 100) {
+                  advisories.push({
+                    type: "via_orientation", net, layers: [a.layer, b.layer], vtype,
+                    wireAxis: "horizontal", viaSpan: [round3(spanX), round3(spanY)],
+                    center: [round3((vxMin + vxMax) * 0.5), round3((vyMin + vyMax) * 0.5)]
+                  });
+                }
+              } else if (!aH && spanX > spanY + 0.05 && spanY < sz * 0.5) {
+                advisoryCounts.viaOrientation++;
+                if (advisories.length < 100) {
+                  advisories.push({
+                    type: "via_orientation", net, layers: [a.layer, b.layer], vtype,
+                    wireAxis: "vertical", viaSpan: [round3(spanX), round3(spanY)],
+                    center: [round3((vxMin + vxMax) * 0.5), round3((vyMin + vyMax) * 0.5)]
+                  });
+                }
+              }
+            }
+            const centerA = aH ? (a.y0 + a.y1) * 0.5 : (a.x0 + a.x1) * 0.5;
+            const centerB = bH ? (b.y0 + b.y1) * 0.5 : (b.x0 + b.x1) * 0.5;
+            const centerOffset = Math.abs(centerA - centerB);
+            const widthDiff = Math.abs(a.width - b.width);
+            if (centerOffset > 0.05 || widthDiff > 0.05) {
+              advisoryCounts.transitionAlignment++;
+              if (advisories.length < 100) {
+                advisories.push({
+                  type: "transition_alignment", net, layers: [a.layer, b.layer],
+                  wireAxis: aH ? "horizontal" : "vertical",
+                  centerOffset: round3(centerOffset), widthDiff: round3(widthDiff)
+                });
+              }
+            }
+          }
+
+          // (iii) Orthogonal L-corner short protruding stub check (preserving real branches!)
+          if (aH !== bH && segLen(a) > a.width * 0.5 && segLen(b) > b.width * 0.5) {
+            const hWire = aH ? a : b;
+            const vWire = aH ? b : a;
+            const hIdx = aH ? i : j;
+            const vIdx = aH ? j : i;
+            const isConnectedEnd = (ex, ey, lyr, selfIdx) => (
+              plist.some(([px, py]) => Math.hypot(px - ex, py - ey) <= Math.max(hWire.width, vWire.width) * 0.75 + 0.25) ||
+              wlist.some((o, k) => k !== selfIdx && o.layer === lyr && ex >= o.rect[0] - 0.12 && ex <= o.rect[2] + 0.12 && ey >= o.rect[1] - 0.12 && ey <= o.rect[3] + 0.12) ||
+              subMetalsNet.some(m => m.layer === lyr && ex >= m.rect[0] - 0.3 && ex <= m.rect[2] + 0.3 && ey >= m.rect[1] - 0.3 && ey <= m.rect[3] + 0.3) ||
+              blist.some(([bx0, by0, bx1, by1]) => ex >= bx0 - 0.4 && ex <= bx1 + 0.4 && ey >= by0 - 0.4 && ey <= by1 + 0.4)
+            );
+            // Check whether vertical wire protrudes slightly past horizontal wire's top or bottom outer edge
+            const vBottomOver = hWire.rect[1] - vWire.rect[1];
+            const vTopOver = vWire.rect[3] - hWire.rect[3];
+            const vLowY = Math.min(vWire.y0, vWire.y1), vHighY = Math.max(vWire.y0, vWire.y1);
+            if (vBottomOver > 0.05 && vBottomOver <= 1.5 && !isConnectedEnd(vWire.x0, vLowY, vWire.layer, vIdx)) {
+              advisoryCounts.lCornerStub++;
+              if (advisories.length < 100) {
+                advisories.push({ type: "l_corner_stub", net, layer: vWire.layer, side: "bottom", overhang: round3(vBottomOver) });
+              }
+            }
+            if (vTopOver > 0.05 && vTopOver <= 1.5 && !isConnectedEnd(vWire.x0, vHighY, vWire.layer, vIdx)) {
+              advisoryCounts.lCornerStub++;
+              if (advisories.length < 100) {
+                advisories.push({ type: "l_corner_stub", net, layer: vWire.layer, side: "top", overhang: round3(vTopOver) });
+              }
+            }
+            // Check whether horizontal wire protrudes slightly past vertical wire's left or right outer edge
+            const hLeftOver = vWire.rect[0] - hWire.rect[0];
+            const hRightOver = hWire.rect[2] - vWire.rect[2];
+            const hLowX = Math.min(hWire.x0, hWire.x1), hHighX = Math.max(hWire.x0, hWire.x1);
+            if (hLeftOver > 0.05 && hLeftOver <= 1.5 && !isConnectedEnd(hLowX, hWire.y0, hWire.layer, hIdx)) {
+              advisoryCounts.lCornerStub++;
+              if (advisories.length < 100) {
+                advisories.push({ type: "l_corner_stub", net, layer: hWire.layer, side: "left", overhang: round3(hLeftOver) });
+              }
+            }
+            if (hRightOver > 0.05 && hRightOver <= 1.5 && !isConnectedEnd(hHighX, hWire.y0, hWire.layer, hIdx)) {
+              advisoryCounts.lCornerStub++;
+              if (advisories.length < 100) {
+                advisories.push({ type: "l_corner_stub", net, layer: hWire.layer, side: "right", overhang: round3(hRightOver) });
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
-  const totalViolations = counts.width + counts.short + counts.spacing + counts.viaSpacing + counts.openNet + counts.floatingDrop;
+  const routedMasters = Object.keys(routingPlan.masters || {}).length;
+  const routedMetals = Math.max(0, metals.length - devicePlateCount);
+  const emptyRouting = routedMasters === 0 || (routedMetals === 0 && vias.length === 0);
+  const totalViolations = counts.width + counts.short + counts.spacing + counts.viaSpacing + counts.viaEnclosure + counts.openNet + counts.floatingDrop;
+  const totalAdvisories = advisoryCounts.viaEnclosureMargin + advisoryCounts.viaOrientation + advisoryCounts.transitionAlignment + advisoryCounts.lCornerStub + advisoryCounts.underfilledViaOverlap;
   return {
-    ok: totalViolations === 0,
+    ok: !emptyRouting && totalViolations === 0,
+    emptyRouting,
     root: rootNode.master,
-    routedMasters: Object.keys(routingPlan.masters || {}).length,
+    routedMasters,
     flattenedMetals: metals.length,
+    routedMetals,
     devicePlates: devicePlateCount,
     flattenedVias: vias.length,
     counts,
     totalViolations,
-    violations
+    violations,
+    advisoryCounts,
+    totalAdvisories,
+    advisories
   };
 }
 

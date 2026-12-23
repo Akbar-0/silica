@@ -1,6 +1,6 @@
 <p align="right"><a href="README.md">English</a> | <strong>简体中文</strong></p>
 
-# Virtuoso Floorplan `v1.3.2`
+# Virtuoso Floorplan `v1.4.0`
 
 > 来自 **清华大学潘思宁课题组（Sining Pan Group, Tsinghua University / THU PSN Group）**
 
@@ -12,9 +12,17 @@
 3. **反向导入版图** — 从已有 OA `layout` 只读提取真实金属、过孔、端口与护环回填工作台；
 4. **生成 Virtuoso 版图** — 按原件只读保护原则导出 OA 蓝图、生成受控副本并串联 Calibre 签核；下方支持勾选 **「独立 Agent 复核网页与实版」**，自动启用生成前（Round-1 网页版图）+ 生成后（Round-2 实片与签核报告）的双审闭环。
 
-![Virtuoso Floorplan v1.3.2：1:1 PCell 标定、M1–M5 多层走线与过孔叠加、原理图联动及四项协作开关](docs/04_auto_routing_v2.png)
+![Virtuoso Floorplan v1.4.0：1:1 PCell 标定、M1–M5 多层走线与过孔叠加、原理图联动及四项协作开关](docs/04_auto_routing_v2.png)
 
 > **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从内置 CIW 通道一行 `load(...)` 连通、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
+
+## `v1.4.0` 主要更新
+
+- **中/英双语一键切换 + 双语可编辑「Agent 规则」**：顶部一键切换 `EN / 中文`（不丢手摆草图），新增可查看/编辑的 **Agent 规则** 弹窗（按语言分别保存至工作区 `agent-rules.zh.md` / `agent-rules.en.md` 并随界面语言即时切换），内置 7 条精炼模拟/混合信号版图协作通则并随每次请求自动下发。
+- **固化严禁提前写 Virtuoso OA 红线**：在内置规则与 `SKILL.md` 中双重锁死——未点击「生成 Virtuoso 版图」前严禁在 Auto Floorplan、Auto Routing 或讨论阶段提前同步/写入 OA `layout`（只读反向导入除外）。
+- **Linux Firefox / Firefox ESR 全量兼容**：根治 Firefox `svg.clientWidth/Height === 0` 画布异常，移除 Firefox ESR 68–99 不兼容 API，锁定 `bridge.py` 静态资源 MIME 类型并支持 IPv4/IPv6 回环异端口 SSH 转发。
+- **Virtuoso 习惯交互与层次下钻增强**：新增 `Ctrl+E` 返回上一层、`u` 撤销、重叠元件反复点击确定性循环切换选中、原理图双击阵列符号（如 `A<8:0>`）弹出成员选择列表，以及跨库视图停止诊断与步进/复杂总线位序校验。
+- **更严密的预检、顺线双孔/L 拐角核查与原生 Auto Via 蓝图**：`check_routing.js` 阻断空布线假通过与过孔越出金属（`viaEnclosure`），并分层报告直线换层双孔方向（`viaOrientation`）、换层同轴/等宽（`transitionAlignment`）、L 拐角短头（`lCornerStub`）及宽交叠孔数不足（`underfilledViaOverlap`）；`oa_workflow.py` 严格要求全量叶器件标定才置 `isStrictOneToOne`，并新增 Virtuoso 原生 Auto Via（`viaGenerateViasAtPoint` + `useEntireOverlap`）蓝图与通用 SKILL 生成器。
 
 ## 全流程实机展示
 
@@ -115,7 +123,7 @@ python scripts/bridge.py --work workspaces/demo serve --open
 
 ## 开发与测试
 
-- `plugins/virtuoso-floorplan/web/`：分层交互画布、多单元拆分、Guard Ring/多层布线叠加、按层过滤、原理图双向联动与协作面板。
+- `plugins/virtuoso-floorplan/web/`：中/英双语一键切换（全面兼容 Linux Firefox / Firefox ESR）、可查看编辑的双语 **Agent 一般规则** 弹窗（分别持久化至 `agent-rules.zh.md` / `agent-rules.en.md`）、分层交互画布、多单元拆分、Guard Ring/多层布线叠加、按层过滤、原理图双向联动与协作面板。
 - `plugins/virtuoso-floorplan/scripts/`：OA 只读采集、快照建模、无头量化引擎、程序化布局原语、递归跨层次 DRC 预检、已有版图反向导入、PNG 渲染器、OA/Calibre 蓝图与本地队列桥接。
 - `plugins/virtuoso-floorplan/examples/demo/`：独立构造的混合信号与示例布线演示工程；发布源码不包含任何真实项目、PDK 或凭据。
 

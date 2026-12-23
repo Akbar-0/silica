@@ -1,6 +1,6 @@
 <p align="right"><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a></p>
 
-# Virtuoso Floorplan `v1.3.2`
+# Virtuoso Floorplan `v1.4.0`
 
 > Developed by **Sining Pan Group, Tsinghua University (THU PSN Group)**
 
@@ -14,9 +14,17 @@ Enter your natural-language intent in the unified top instruction box (**本轮�
 3. **Reverse Import Layout (`反向导入版图`)** — Read-only extraction of existing OA `layout` geometries (devices, `pathSeg`/paths/rects/polygons, vias with net names, ports, and 4-bar guard rings) back into the workbench at 1:1 scale;
 4. **Generate Virtuoso Layout (`生成 Virtuoso 版图`)** — Exports Web→OA blueprints with real pitch/abutment calibration into the controlled replica and chains Calibre signoff; optionally toggle **Independent Dual-Agent Review (`独立 Agent 复核网页与实版`)** to invoke a separate reviewer agent both before OA write-back (Round-1 web review) and after signoff (Round-2 real OA + Calibre report review).
 
-![Virtuoso Floorplan v1.3.2: 1:1 PCell calibration, M1–M5 routing & via overlay, schematic cross-probing, and four collaborative workflow buttons](docs/04_auto_routing_v2.png)
+![Virtuoso Floorplan v1.4.0: 1:1 PCell calibration, M1–M5 routing & via overlay, schematic cross-probing, and four collaborative workflow buttons](docs/04_auto_routing_v2.png)
 
 > **New here? Start with the [Full User Manual (docs/USER_MANUAL.en.md)](docs/USER_MANUAL.en.md)** ([中文操作手册](docs/USER_MANUAL.md)) — step-by-step instructions from one-line `fp_link` CIW setup, PID handshake verification, chat prompt templates, and the four workbench actions to dual-agent signoff and FAQ troubleshooting.
+
+## What's New in `v1.4.0`
+
+- **Live English / Chinese UI + Bilingual Editable Agent Rules**: One-click `EN / 中文` header switch (without losing unsaved placement edits) and an editable **Agent Rules** modal backed by per-language workspace files (`agent-rules.zh.md` / `agent-rules.en.md`), shipping 7 refined analog/mixed-signal layout rules sent automatically with every request.
+- **Hard Guardrail Against Premature OA Sync**: Solidified in both built-in rules and `SKILL.md`—no premature Virtuoso OA `layout` writing/syncing during Auto Floorplan, Auto Routing, or discussions before clicking **Generate Virtuoso Layout** (read-only Reverse Import excepted).
+- **Linux Firefox / Firefox ESR Compatibility**: Eliminated Firefox Bug #874811 (`svg.clientWidth/Height === 0`), removed Firefox ESR 68–99 breaking JS/DOM APIs, locked explicit `.js`/`.css`/`.svg` MIME types in `bridge.py`, and allowed IPv4/IPv6 loopback on any local port for SSH forwarding.
+- **Virtuoso Ergonomics & Hierarchy Upgrades**: Added `Ctrl+E` (return up one level), `u` (undo), deterministic click-cycling through overlapping/stacked blocks, schematic double-click **Array Member Picker** (for arrayed subcells like `A<8:0>`), cross-library view-stop diagnostics, and stepped/complex bus expression validation.
+- **Stricter Pre-DRC, Via/Elbow Checks & Native Auto Via Blueprint**: `check_routing.js` now fails on empty routing and via-enclosure protrusion (`viaEnclosure`), plus emits structured advisories for crosswise straight-line dual vias (`viaOrientation`), coaxial/width mismatches (`transitionAlignment`), un-flushed L-corner stubs (`lCornerStub`), and underfilled wide overlaps (`underfilledViaOverlap`). `oa_workflow.py` enforces full leaf-device calibration coverage for `isStrictOneToOne` and adds native Virtuoso Auto Via (`viaGenerateViasAtPoint` + `useEntireOverlap`) blueprint sites and SKILL helpers.
 
 ## End-to-End Walkthrough
 
@@ -117,7 +125,7 @@ python scripts/bridge.py --work workspaces/demo serve --open
 
 ## Architecture & Testing
 
-- `plugins/virtuoso-floorplan/web/`: Hierarchical interactive canvas, multi-finger/unit-array splitting, guard-ring & multi-layer routing overlay, layer filtering, schematic cross-probing, and collaborative action panel.
+- `plugins/virtuoso-floorplan/web/`: Bilingual (**English / 中文** live toggle) hierarchical interactive canvas (Linux Firefox / Firefox ESR compatible), editable bilingual **Agent General Rules** modal (`agent-rules.zh.md` / `agent-rules.en.md`), multi-finger/unit-array splitting, guard-ring & multi-layer routing overlay, layer filtering, schematic cross-probing, and collaborative action panel.
 - `plugins/virtuoso-floorplan/scripts/`: Read-only OA capture, 1:1 PCell calibration, headless quantization engine, programmatic layout primitives, recursive cross-hierarchy DRC pre-checker, OA layout reverse-importer, headless PNG renderer, Calibre signoff generator/parser, built-in `fp_link`, and local SQLite collaboration queue.
 - `plugins/virtuoso-floorplan/examples/demo/`: Self-contained synthetic mixed-signal demo workspace; the repository contains zero proprietary PDKs, designs, or credentials.
 

@@ -1,4 +1,4 @@
-"""Create and operate a portable Virtuoso Floorplan v1.3.2 workspace:
+"""Create and operate a portable Virtuoso Floorplan v1.4.0 workspace:
 built-in zero-port/zero-slot NFS mailbox CIW link (no third-party bridge required),
 copy-on-write replica, real PDK PCell 1:1 bBox/terminal/plate calibration (calibrate-pcells),
 atomic profile rebuild (rebuild-profile), schematic capture/import, reverse-import OA layouts,
@@ -107,12 +107,15 @@ def publish(work, hierarchy, graphics, lib, top, profile, routing_seed=None):
             shutil.rmtree(stage)
     unknown = sorted({i["master"] for cell in model["cells"].values() for i in cell["items"] if i.get("kind") == "unknown"})
     missing_signoff = [k for k in ("drc_rules", "lvs_rules") if not profile.get("signoff", {}).get(k)]
+    diag = model.get("diagnostics", {})
     print(json.dumps(dict(
         workspace=str(work),
         top=model["top"],
         masters=len(model["cells"]),
         uncalibrated=unknown,
         missingSignoffRules=missing_signoff,
+        unresolvedStops=len(diag.get("unresolvedStops", [])),
+        busWarnings=len(diag.get("busWarnings", [])),
     ), ensure_ascii=False))
 
 
@@ -422,6 +425,7 @@ def main():
     ri.add_argument("--no-routing", action="store_true")
     ri.add_argument("--moves-out", type=Path)
     ri.add_argument("--apply-placement", action="store_true")
+    ri.add_argument("--layer", help="optional target instance path for shared subcell reply moves (e.g. TOP/I4<11>)")
 
     ar = sub.add_parser("audit-routing", help="run recursive cross-hierarchy routing & DRC pre-check")
     ar.add_argument("--work", required=True, type=Path)
@@ -574,6 +578,7 @@ def main():
             include_routing=not args.no_routing,
             moves_out=args.moves_out,
             apply_placement=args.apply_placement,
+            target_layer=args.layer,
         )
         print(json.dumps(res, ensure_ascii=False))
         return
