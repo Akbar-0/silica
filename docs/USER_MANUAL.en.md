@@ -1,6 +1,6 @@
 <p align="right"><strong>English</strong> | <a href="USER_MANUAL.md">简体中文</a></p>
 
-# Virtuoso Floorplan `v1.4.0` User Manual
+# Virtuoso Floorplan `v1.4.1` User Manual
 
 This manual is written for **analog / mixed-signal IC designers and research group members**, walking step-by-step through what to do in your **AI chat window** and in the **browser floorplanning workbench**.
 
@@ -134,8 +134,10 @@ Every button click in the browser is queued in SQLite and automatically picked u
 |---|---|
 | Click tree / double-click subcell / double-click arrayed symbol in Schematic | Drill down into a subcell; double-clicking an arrayed subcell symbol (e.g. `A<8:0>`) in Schematic opens a member picker showing each bit's path, parent nets, and shared usage count |
 | `Ctrl+E` / top breadcrumbs | Return up one hierarchy level (Virtuoso-style shortcut) |
-| Drag block / `Ctrl`+click multi-select / repeated click on stacked blocks | Move single block or group (hold `Alt` to disable snapping); clicking repeatedly at the same spot when two or more blocks overlap cycles selection deterministically through all stacked blocks |
-| `R` / `Shift+R` / `Ctrl+R` / `u` | Rotate 90° CW / flip horizontal (MY) / flip vertical (MX) / undo last placement edit (suppressed while typing or when modals are open) |
+| Drag block / `Ctrl`+click or box-select / repeated click on stacked blocks | Move single block or group (hold `Alt` to disable snapping); hold `Ctrl`+left-drag to draw a marquee box and batch-select intersecting blocks (`Ctrl+Shift`+drag appends to selection, `Esc` cancels); repeated clicks on stacked blocks cycle selection deterministically |
+| `R` / `Shift+R` / `Ctrl+R` / `U` | Rotate 90° CW / flip horizontal (MY) / flip vertical (MX) / undo last placement edit (suppressed while typing or when modals are open) |
+| `L` / toolbar **Lock** | Hard-lock or unlock selected blocks (gold padlock badge; blocks manual drag/rotate, sends `snapshot.locked` to the AI, and hard-rejects any AI move attempt in the workbench) |
+| `K` / `Shift+K` / toolbar **Ruler** | Toggle Virtuoso-style interactive ruler (orthogonal horizontal/vertical by default; auto-snaps to block & metal wire outer edges; hold `Shift` for free-angle diagonal, `Alt` to disable snapping, `Shift+K` to clear all rulers) |
 | Click schematic symbol / wire | Bidirectionally highlight all corresponding fingers, array units, or connected devices on the layout |
 | Toolbar **Show Routing** | Toggle Guard Rings (with body-tie lines), multi-layer metals, vias, and ports |
 | Bottom-right layer legend (`M1`, `M2`, `Via`…) | Toggle individual metal/via/guard-ring layers on and off |
@@ -154,7 +156,7 @@ Select the target hierarchy level, enter your specific intent in the top-right i
 - **Example prompts**:
   - `Keep my M1/M2 interdigitated core fixed, place matching dummies symmetrically on both sides, and resolve all overlaps.`
   - `Arrange standard cells into 4 rows along dataflow with alternating mirrored power rails and clock buffers in the center.`
-- **What happens**: The agent reads per-finger coordinates, manual moves, match candidates, dummy roles, and cross-hierarchy collision leaves, then applies zero-overlap coordinates (reversible anytime with **Undo** or hotkey `u`).
+- **What happens**: The agent reads per-finger coordinates, manual moves, match candidates, dummy roles, and cross-hierarchy collision leaves, then applies zero-overlap coordinates (reversible anytime with **Undo** or hotkey `U`).
 
 #### 2. `Auto Routing`
 - **When to use**: Once placement looks right, plan guard rings, shielding, matched differential routes, clock spacing, and multi-layer interconnects in the browser before entering Virtuoso.

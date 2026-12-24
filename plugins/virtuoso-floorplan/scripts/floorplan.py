@@ -1,4 +1,4 @@
-"""Create and operate a portable Virtuoso Floorplan v1.4.0 workspace:
+"""Create and operate a portable Virtuoso Floorplan v1.4.1 workspace:
 built-in zero-port/zero-slot NFS mailbox CIW link (no third-party bridge required),
 copy-on-write replica, real PDK PCell 1:1 bBox/terminal/plate calibration (calibrate-pcells),
 atomic profile rebuild (rebuild-profile), schematic capture/import, reverse-import OA layouts,

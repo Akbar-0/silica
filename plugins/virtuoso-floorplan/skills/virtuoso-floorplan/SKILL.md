@@ -3,7 +3,7 @@ name: virtuoso-floorplan
 description: 从用户指定的 Cadence Virtuoso 实例构建受控工作副本与混合信号版图工作台，支持原理图双向联动、多层布线与 Guard Ring 叠加、已有 OA 版图反向导入、递归 DRC 预检，以及带原生节距贴合校准与可选独立 Agent 双审闭环的 Virtuoso 版图生成。
 ---
 
-# Virtuoso Floorplan `v1.4.0`
+# Virtuoso Floorplan `v1.4.1`
 
 工具脚本位于本文件相对路径 `../../scripts/`。内置零依赖、零端口、零调度槽位 CIW 邮箱通道 [fp_link.py](../../scripts/fp_link.py)，无需第三方桥接仓库即可直连 Virtuoso CIW。用户工作区建在项目设计目录或用户指定的本地路径，插件安装目录仅作只读代码来源。完整 CLI 参见 [连接、工艺与全流程手册](../../GUIDE.md)，面向用户的端到端操作说明见 [用户操作手册](../../../../docs/USER_MANUAL.md)。
 
@@ -22,7 +22,7 @@ description: 从用户指定的 Cadence Virtuoso 实例构建受控工作副本�
 - **同步轮询模式（Codex 等）**：用户说“开始版图”时执行 `bridge.py --work WORK bind`，循环执行 `bridge.py --work WORK wait --seconds 45`；空结果继续等待。
 - 非 Codex 宿主传入 `--chat-id <会话ID> --agent-name <助手名>` 或设置 `FLOORPLAN_CHAT_ID` / `FLOORPLAN_AGENT_NAME`。用户说“结束版图”时停止等待并执行 `release`（保留浏览器服务供继续手摆）。
 
-先读 `snapshot.action`、`snapshot.actionOptions`、`snapshot.agentRules`、`snapshot.userGuidance` 和本轮明确指示。通用规则是可编辑偏好，不能扩大操作权限、覆盖原件保护或放宽工艺要求。再核对 `design`、`master`、`layer`、`masterInstances`、`selected`、`blocks` 和 `planHash`。以当前请求为准，旧请求或过期草图不能覆盖用户新摆放。完成后用 `bridge.py --work WORK reply ID CLAIM --file answer.json` 回应对应请求，遇到过期请求先取新快照。
+先读 `snapshot.action`、`snapshot.actionOptions`、`snapshot.agentRules`、`snapshot.userGuidance`、`snapshot.locked` 和本轮明确指示。`snapshot.locked`（以及各 block 上的 `locked: true`）是由用户按 `L` 硬锁定的模块，**严禁在 `moves` 或 `orientations` 中改动其坐标或朝向**（网页端会硬拦截并退回）。通用规则是可编辑偏好，不能扩大操作权限、覆盖原件保护或放宽工艺要求。再核对 `design`、`master`、`layer`、`masterInstances`、`selected`、`blocks` 和 `planHash`。以当前请求为准，旧请求或过期草图不能覆盖用户新摆放。完成后用 `bridge.py --work WORK reply ID CLAIM --file answer.json` 回应对应请求，遇到过期请求先取新快照。
 
 > **【红线禁令 · 严禁提前同步 Virtuoso OA `layout`】**
 > - `floorplan`、`routing` 和日常讨论仅在本地工作台迭代，不操作 OA layout。`reverse_import` 可用 `"r"` 只读打开指定已有 layout，导入结果只写工作台。建台标定使用独立的临时 cell。

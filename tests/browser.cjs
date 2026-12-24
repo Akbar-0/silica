@@ -309,6 +309,144 @@ async function main() {
     await page.keyboard.press("u");
     await page.locator("#overlapWarning").waitFor({ state: "hidden" });
 
+    // 11b. Verify Deterministic Hard Lock ('L' key + lock icon + manual drag block + AI move hard rejection)
+    await page.locator('#svg g[data-block="receiver/A/RD"]').click();
+    const rdRectSel = '#svg g[data-block="receiver/A/RD"] > rect';
+    const rdBoxBeforeLock = await page.locator(rdRectSel).first().boundingBox();
+    await page.keyboard.press("l");
+    assert.equal(await page.locator('#svg g[data-block="receiver/A/RD"]').getAttribute("data-locked"), "true");
+    assert.equal(await page.locator('#svg g[data-block="receiver/A/RD"] [data-lock-icon="true"]').count(), 1);
+    assert.equal(await page.locator("#toggleLock").getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#rotate").isDisabled(), true);
+    // Attempting to drag locked RD must NOT move it
+    await page.mouse.move(rdBoxBeforeLock.x + rdBoxBeforeLock.width / 2, rdBoxBeforeLock.y + rdBoxBeforeLock.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(rdBoxBeforeLock.x + rdBoxBeforeLock.width / 2 + 40, rdBoxBeforeLock.y + rdBoxBeforeLock.height / 2 + 30, { steps: 5 });
+    await page.mouse.up();
+    const rdBoxAfterDrag = await page.locator(rdRectSel).first().boundingBox();
+    assert.ok(Math.abs(rdBoxAfterDrag.x - rdBoxBeforeLock.x) < 1 && Math.abs(rdBoxAfterDrag.y - rdBoxBeforeLock.y) < 1, "Locked block must not move on drag");
+    // Submit Auto Floorplan -> verify snapshot.locked includes RD and AI attempt to move RD is HARD BLOCKED
+    await page.locator("#auto").click();
+    await page.locator("#requestStatus").filter({ hasText: /已排队/ }).waitFor();
+    const jobLock = worker("wait", "--seconds", "0");
+    assert.ok(Array.isArray(jobLock.snapshot.locked) && jobLock.snapshot.locked.includes("receiver/A/RD"));
+    assert.equal(jobLock.snapshot.blocks.find(b => b.path === "receiver/A/RD").locked, true);
+    const ansLock = path.join(tmp, "answer_lock.json");
+    fs.writeFileSync(ansLock, JSON.stringify({
+      moves: [{ path: "receiver/A/RD", x: 99, y: 99 }],
+      reason: "Attempt moving locked RD"
+    }));
+    assert.equal(worker("reply", jobLock.id, jobLock.claim, "--file", ansLock).status, "ready");
+    await page.locator("#requestStatus").filter({ hasText: /已锁定|Blocked/ }).waitFor();
+    const rdBoxAfterAi = await page.locator(rdRectSel).first().boundingBox();
+    assert.ok(Math.abs(rdBoxAfterAi.x - rdBoxBeforeLock.x) < 1, "Workbench must hard-reject AI move of locked block");
+
+    // 11c. Verify Virtuoso Interactive Ruler ('K' key, edge & wire snapping, open-space click, Shift+K clear, Esc exit)
+    await page.locator("#toggleRouting").click();
+    await page.locator('#svg [data-routing-layer="metals"] rect').first().waitFor();
+    await page.keyboard.press("k");
+    assert.equal(await page.locator("#toggleRuler").getAttribute("aria-pressed"), "true");
+    assert.ok(await page.locator("#svg").evaluate(el => el.classList.contains("ruler-mode")));
+    // Measure #1: edge-to-edge between QA@1.1 right edge and RD left edge (magnetic edge snap!)
+    const qaBox = await page.locator('#svg g[data-block="receiver/A/QA@1.1"]').boundingBox();
+    const rdBox = await page.locator('#svg g[data-block="receiver/A/RD"]').boundingBox();
+    await page.mouse.move(qaBox.x + qaBox.width - 2, qaBox.y + qaBox.height / 2);
+    assert.equal(await page.locator('#svg [data-ruler-snap="true"]').count(), 1, "Ruler hover near block edge must snap");
+    await page.mouse.click(qaBox.x + qaBox.width - 2, qaBox.y + qaBox.height / 2);
+    await page.mouse.move(rdBox.x + 2, qaBox.y + qaBox.height / 2);
+    await page.mouse.click(rdBox.x + 2, qaBox.y + qaBox.height / 2);
+    assert.equal(await page.locator('#svg [data-ruler-item="saved"]').count(), 1);
+    // Measure #2: wire-to-wire spacing between two M3 wires (magnetic wire-edge snap!)
+    const m3P = await page.locator('#svg rect[data-wire-layer="M3"][data-route-net="P"]').first().boundingBox();
+    const m3N = await page.locator('#svg rect[data-wire-layer="M3"][data-route-net="N"]').first().boundingBox();
+    await page.mouse.move(m3P.x + m3P.width * 0.4, m3P.y + m3P.height - 1);
+    await page.mouse.click(m3P.x + m3P.width * 0.4, m3P.y + m3P.height - 1);
+    await page.mouse.move(m3P.x + m3P.width * 0.4, m3N.y + 1);
+    await page.mouse.click(m3P.x + m3P.width * 0.4, m3N.y + 1);
+    assert.equal(await page.locator('#svg [data-ruler-item="saved"]').count(), 2);
+    // Measure #3: free open-space diagonal measurement holding Shift (since orthogonal H/V is default!)
+    const svgBox = await page.locator("#svg").boundingBox();
+    await page.mouse.click(svgBox.x + 35, svgBox.y + 35);
+    await page.keyboard.down("Shift");
+    await page.mouse.move(svgBox.x + 145, svgBox.y + 105);
+    await page.mouse.click(svgBox.x + 145, svgBox.y + 105);
+    await page.keyboard.up("Shift");
+    assert.equal(await page.locator('#svg [data-ruler-item="saved"]').count(), 3);
+    // Verify Measure #1 (default without Shift) was strictly orthogonal (no ΔX/ΔY diagonal suffix) and Measure #3 (with Shift) shows ΔX/ΔY!
+    const rLabels = await page.locator('#svg [data-ruler-item="saved"] text').allTextContents();
+    assert.ok(!rLabels[0].includes("ΔX"), `Default ruler must be strictly orthogonal, got: ${rLabels[0]}`);
+    assert.ok(rLabels[2].includes("ΔX") && rLabels[2].includes("ΔY"), `Shift ruler must allow diagonal, got: ${rLabels[2]}`);
+    assert.equal(await page.locator("#clearRulers").isHidden(), false);
+    if (process.env.SAVE_LOCK_RULER_PNG) {
+      await page.screenshot({ path: process.env.SAVE_LOCK_RULER_PNG });
+    }
+    // Shift+K clears all rulers, Escape exits ruler mode, and 'l' unlocks RD cleanly
+    await page.keyboard.press("Shift+K");
+    assert.equal(await page.locator('#svg [data-ruler-item="saved"]').count(), 0);
+    assert.equal(await page.locator("#clearRulers").isHidden(), true);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#toggleRuler").getAttribute("aria-pressed"), "false");
+    await page.locator('#svg g[data-block="receiver/A/RD"]').click();
+    await page.keyboard.press("l");
+    assert.equal(await page.locator('#svg g[data-block="receiver/A/RD"]').getAttribute("data-locked"), null);
+
+    // 11d. Verify Ctrl + left-drag marquee box selection, Ctrl+Shift additive marquee, Ctrl+click toggle, and Esc cancel
+    await page.locator("#toggleRouting").click(); // hide routing so blocks are clear
+    const allBlocksBox = await page.locator('#svg g[data-block]').evaluateAll(els =>
+      els.map(e => {
+        const r = e.getBoundingClientRect();
+        return { path: e.getAttribute("data-block"), x: r.x, y: r.y, w: r.width, h: r.height };
+      })
+    );
+    const bQa1 = allBlocksBox.find(b => b.path === "receiver/A/QA@1.1");
+    const bQa2 = allBlocksBox.find(b => b.path === "receiver/A/QA@1.2");
+    const bRd = allBlocksBox.find(b => b.path === "receiver/A/RD");
+    assert.ok(bQa1 && bQa2 && bRd, "Expected QA@1.1, QA@1.2, RD blocks in receiver/A");
+    // Drag a Ctrl+marquee covering QA@1.1 and QA@1.2
+    const mx0 = Math.min(bQa1.x, bQa2.x) - 10;
+    const my0 = Math.min(bQa1.y, bQa2.y) - 10;
+    const mx1 = Math.max(bQa1.x + bQa1.w, bQa2.x + bQa2.w) + 6;
+    const my1 = Math.max(bQa1.y + bQa1.h, bQa2.y + bQa2.h) + 6;
+    await page.keyboard.down("Control");
+    await page.mouse.move(mx0, my0);
+    await page.mouse.down();
+    await page.mouse.move(mx1, my1, { steps: 6 });
+    assert.equal(await page.locator('#svg [data-marquee-box="true"]').count(), 1, "Marquee box must render while Ctrl+dragging");
+    await page.mouse.up();
+    await page.keyboard.up("Control");
+    assert.equal(await page.locator('#svg [data-marquee-box="true"]').count(), 0, "Marquee box must clear on pointerup");
+    const selAfterBox = await page.locator('#svg g[data-block][data-selected="true"]').evaluateAll(els => els.map(e => e.getAttribute("data-block")));
+    assert.ok(selAfterBox.includes("receiver/A/QA@1.1") && selAfterBox.includes("receiver/A/QA@1.2"), `Expected QA@1.1 & QA@1.2 selected, got: ${selAfterBox}`);
+    // Ctrl+Shift+drag over RD appends RD without dropping QA@1.1 / QA@1.2
+    await page.keyboard.down("Control");
+    await page.keyboard.down("Shift");
+    await page.mouse.move(bRd.x - 6, bRd.y - 6);
+    await page.mouse.down();
+    await page.mouse.move(bRd.x + bRd.w + 6, bRd.y + bRd.h + 6, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("Control");
+    const selAfterAdd = await page.locator('#svg g[data-block][data-selected="true"]').evaluateAll(els => els.map(e => e.getAttribute("data-block")));
+    assert.ok(selAfterAdd.includes("receiver/A/QA@1.1") && selAfterAdd.includes("receiver/A/RD"), `Ctrl+Shift+drag must append RD, got: ${selAfterAdd}`);
+    // Ctrl+click (without drag) on RD toggles RD back off while keeping QA@1.1
+    await page.keyboard.down("Control");
+    await page.mouse.click(bRd.x + bRd.w / 2, bRd.y + bRd.h / 2);
+    await page.keyboard.up("Control");
+    const selAfterToggle = await page.locator('#svg g[data-block][data-selected="true"]').evaluateAll(els => els.map(e => e.getAttribute("data-block")));
+    assert.ok(selAfterToggle.includes("receiver/A/QA@1.1") && !selAfterToggle.includes("receiver/A/RD"), `Ctrl+click must toggle RD off, got: ${selAfterToggle}`);
+    // Escape cancels marquee drag cleanly without changing current selection
+    await page.keyboard.down("Control");
+    await page.mouse.move(svgBox.x + 15, svgBox.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(svgBox.x + 80, svgBox.y + 80, { steps: 4 });
+    assert.equal(await page.locator('#svg [data-marquee-box="true"]').count(), 1);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await page.keyboard.up("Control");
+    assert.equal(await page.locator('#svg [data-marquee-box="true"]').count(), 0);
+    const selAfterEsc = await page.locator('#svg g[data-block][data-selected="true"]').evaluateAll(els => els.map(e => e.getAttribute("data-block")));
+    assert.deepEqual(selAfterEsc.sort(), selAfterToggle.sort(), "Esc must cancel marquee without changing selection");
+
     // 12. Verify Schematic double-click on an arrayed subcell (U<2:0>) opens member picker modal & enters chosen bit!
     const arrWork = path.join(tmp, "arr_work");
     const arrHier = path.join(tmp, "arr_hier.tsv");
@@ -415,7 +553,7 @@ async function main() {
 
     assert.equal(worker("release").bound, false);
     assert.deepEqual(errors, []);
-    console.log("Passed v1.4.0 full browser regression: bilingual toggle, Agent Rules modal & snapshot attachment, Firefox svg.clientWidth=0 resilience, routing overlay, all 4 actions, planHash isolation, and release.");
+    console.log("Passed v1.4.1 full browser regression: bilingual toggle, Agent Rules modal & snapshot attachment, hard lock (L), orthogonal/diagonal ruler (K), Ctrl+drag marquee box select, Firefox svg.clientWidth=0 resilience, routing overlay, all 4 actions, planHash isolation, and release.");
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

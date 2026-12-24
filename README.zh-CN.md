@@ -1,6 +1,6 @@
 <p align="right"><a href="README.md">English (Switch to English)</a> | <strong>简体中文</strong></p>
 
-# Virtuoso Floorplan `v1.4.0`
+# Virtuoso Floorplan `v1.4.1`
 
 > 来自 **清华大学潘思宁课题组（Sining Pan Group, Tsinghua University / THU PSN Group）**  
 > **中/英双语支持**：点击页面右上角 **English | 简体中文** 可切换 README 语言；打开网页工作台后，点击右上角 **`EN / 中文`** 按钮可实时切换界面与 Agent 一般规则语言。
@@ -13,16 +13,23 @@
 3. **反向导入版图** — 从已有 OA `layout` 只读提取真实金属、过孔、端口与护环回填工作台；
 4. **生成 Virtuoso 版图** — 按原件只读保护原则导出 OA 蓝图、生成受控副本并串联 Calibre 签核；下方支持勾选 **「独立 Agent 复核网页与实版」**，自动启用生成前（Round-1 网页版图）+ 生成后（Round-2 实片与签核报告）的双审闭环。
 
-![Virtuoso Floorplan v1.4.0：1:1 PCell 标定、M1–M5 多层走线与过孔叠加、原理图联动及四项协作开关](docs/04_auto_routing_v2.png)
+![Virtuoso Floorplan v1.4.1：1:1 PCell 标定、M1–M5 多层走线与过孔叠加、原理图联动及四项协作开关](docs/04_auto_routing_v2.png)
 
 > **首次使用请直接看：[完整用户操作手册（docs/USER_MANUAL.md）](docs/USER_MANUAL.md)** — 从内置 CIW 通道一行 `load(...)` 连通、CIW PID 核验、对话框话术模板、说“开始版图”启动接单，到四大协作开关、独立 Agent 双审闭环与常见排错一步一步讲清。
+
+## `v1.4.1` 主要更新
+
+- **确定性模块硬锁定（`L` 键 / 工具栏「锁定」）**：一键锁定/解锁所选单个或多个模块（右上角金色锁徽标，按 master 持久化），锁定期间禁止手动拖动/旋转，并随 `snapshot.locked` 与 `block.locked` 明确下发给 AI；即便 AI 回复试图移动或旋转已锁定模块，网页端回填层也会**确定性硬拦截**并保留原位。
+- **Virtuoso 习惯交互标尺（`K` / `Shift+K`）**：按下 `K` 即可在画布上实时测距——**默认严格横平竖直（水平/垂直正交）**，自动磁吸模块外缘、可见金属走线外缘、护环及端口；按住 `Shift` 切换为自由斜线（同步显示斜距与 `ΔX / ΔY` 投影辅助线），按住 `Alt` 取消吸附在大空地自由选点，`Esc` 退出，`Shift+K` 一键清除当前层全部标尺。
+- **复选框批量框选（`Ctrl + 鼠标左键拖拽`）**：在画布任意位置（含器件上方与连线叠加状态）按住 `Ctrl + 左键拖拽` 拉出复选框，实时高亮预览命中器件与数量徽标；支持 `Ctrl + Shift + 拖拽` 追加框选、保留原 `Ctrl + 单击` 单个增删切换，拖拽途中按 `Esc` 取消。
+- **快捷键文案一致性**：将中英文底部提示栏、工具提示与文档中的撤销快捷键标注统一为大写 `U`（`R` / `L` / `K` / `U` / `Ctrl+E`）。
 
 ## `v1.4.0` 主要更新
 
 - **中/英双语一键切换 + 双语可编辑「Agent 规则」**：顶部一键切换 `EN / 中文`（不丢手摆草图），新增可查看/编辑的 **Agent 规则** 弹窗（按语言分别保存至工作区 `agent-rules.zh.md` / `agent-rules.en.md` 并随界面语言即时切换），内置 7 条精炼模拟/混合信号版图协作通则并随每次请求自动下发。
 - **固化严禁提前写 Virtuoso OA 红线**：在内置规则与 `SKILL.md` 中双重锁死——未点击「生成 Virtuoso 版图」前严禁在 Auto Floorplan、Auto Routing 或讨论阶段提前同步/写入 OA `layout`（只读反向导入除外）。
 - **Linux Firefox / Firefox ESR 全量兼容**：根治 Firefox `svg.clientWidth/Height === 0` 画布异常，移除 Firefox ESR 68–99 不兼容 API，锁定 `bridge.py` 静态资源 MIME 类型并支持 IPv4/IPv6 回环异端口 SSH 转发。
-- **Virtuoso 习惯交互与层次下钻增强**：新增 `Ctrl+E` 返回上一层、`u` 撤销、重叠元件反复点击确定性循环切换选中、原理图双击阵列符号（如 `A<8:0>`）弹出成员选择列表，以及跨库视图停止诊断与步进/复杂总线位序校验。
+- **Virtuoso 习惯交互与层次下钻增强**：新增 `Ctrl+E` 返回上一层、`U` 撤销、重叠元件反复点击确定性循环切换选中、原理图双击阵列符号（如 `A<8:0>`）弹出成员选择列表，以及跨库视图停止诊断与步进/复杂总线位序校验。
 - **更严密的预检、顺线双孔/L 拐角核查与原生 Auto Via 蓝图**：`check_routing.js` 阻断空布线假通过与过孔越出金属（`viaEnclosure`），并分层报告直线换层双孔方向（`viaOrientation`）、换层同轴/等宽（`transitionAlignment`）、L 拐角短头（`lCornerStub`）及宽交叠孔数不足（`underfilledViaOverlap`）；`oa_workflow.py` 严格要求全量叶器件标定才置 `isStrictOneToOne`，并新增 Virtuoso 原生 Auto Via（`viaGenerateViasAtPoint` + `useEntireOverlap`）蓝图与通用 SKILL 生成器。
 
 ## 全流程实机展示

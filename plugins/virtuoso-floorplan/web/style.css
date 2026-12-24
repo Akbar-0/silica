@@ -902,6 +902,25 @@ small {
   cursor:pointer;
 }
 
+.plot svg.ruler-mode,
+.plot svg.ruler-mode *,
+.plot svg.marquee-mode,
+.plot svg.marquee-mode * {
+  cursor:crosshair !important;
+}
+
+.tools button#toggleRuler[aria-pressed="true"] {
+  background:#2e5a56;
+  border-color:#74fff2;
+  color:#e9fffc;
+}
+
+.tools button#toggleLock[aria-pressed="true"] {
+  background:#5c4516;
+  border-color:#f5b942;
+  color:#fff4d2;
+}
+
 .modal-backdrop {
   position:fixed;
   top:0;

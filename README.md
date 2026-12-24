@@ -1,6 +1,6 @@
 <p align="right"><strong>English</strong> | <a href="README.zh-CN.md">简体中文 (Switch to Chinese)</a></p>
 
-# Virtuoso Floorplan `v1.4.0`
+# Virtuoso Floorplan `v1.4.1`
 
 > Developed by **Sining Pan Group, Tsinghua University (THU PSN Group)**  
 > **Bilingual Docs & UI**: Click **English | 简体中文** in the top-right corner to switch README language; inside the browser workbench, click **`EN / 中文`** in the top-right header to toggle the UI and Agent General Rules language live.
@@ -15,16 +15,23 @@ Enter your natural-language intent in the unified top instruction box (**Guidanc
 3. **Reverse Import** — Read-only extraction of existing OA `layout` geometries (devices, `pathSeg`/paths/rects/polygons, vias with net names, ports, and 4-bar guard rings) back into the workbench at 1:1 scale;
 4. **Generate Virtuoso Layout** — Exports Web→OA blueprints with real pitch/abutment calibration into the controlled replica and chains Calibre signoff; optionally toggle **Independent dual-agent review** to invoke a separate reviewer agent both before OA write-back (Round-1 web review) and after signoff (Round-2 real OA + Calibre report review).
 
-![Virtuoso Floorplan v1.4.0: 1:1 PCell calibration, M1–M5 routing & via overlay, schematic cross-probing, and four collaborative workflow buttons](docs/en/04_auto_routing.png)
+![Virtuoso Floorplan v1.4.1: 1:1 PCell calibration, M1–M5 routing & via overlay, schematic cross-probing, and four collaborative workflow buttons](docs/en/04_auto_routing.png)
 
 > **New here? Start with the [Full User Manual (docs/USER_MANUAL.en.md)](docs/USER_MANUAL.en.md)** ([中文操作手册](docs/USER_MANUAL.md)) — step-by-step instructions from one-line `fp_link` CIW setup, PID handshake verification, chat prompt templates, and the four workbench actions to dual-agent signoff and FAQ troubleshooting.
 
-## What's New in `v1.4.0`
+## What's New in `v1.4.1`
+
+- **Deterministic Block Hard Lock (`L` key / Toolbar Lock)**: Lock any selected block or group in place with a gold padlock badge (persisted per master). Locked blocks cannot be dragged or rotated manually, are sent explicitly to the AI in `snapshot.locked` and `block.locked`, and are **hard-rejected** at the workbench write-back layer if an AI response ever attempts to move or rotate them.
+- **Virtuoso-Style Interactive Ruler (`K` / `Shift+K`)**: Press `K` to measure distances directly on the layout canvas—**strictly orthogonal (horizontal/vertical) by default**, with automatic magnetic snapping to visible block edges, metal wire outer edges, guard rings, and ports; hold `Shift` for free-angle diagonal measurements (with `ΔX / ΔY` projections), hold `Alt` to disable snapping for free open-space placement, press `Esc` to exit, and `Shift+K` to clear all rulers in the current layer.
+- **Marquee Box Selection (`Ctrl + Left-Drag`)**: Hold `Ctrl` and left-drag anywhere on the canvas (including over devices or metal overlays) to draw a live selection box with real-time block preview highlighting and match count; hold `Ctrl + Shift + Left-Drag` to append to the current selection, `Ctrl + Click` to toggle individual blocks, and `Esc` to cancel mid-drag.
+- **Shortcut Label Consistency**: Unified undo hotkey labels across Chinese/English UI hints, tooltips, and documentation to uppercase `U` (`R` / `L` / `K` / `U` / `Ctrl+E`).
+
+## Highlights from `v1.4.0`
 
 - **Live English / Chinese UI + Bilingual Editable Agent Rules**: One-click `EN / 中文` header switch (without losing unsaved placement edits) and an editable **Agent Rules** modal backed by per-language workspace files (`agent-rules.zh.md` / `agent-rules.en.md`), shipping 7 refined analog/mixed-signal layout rules sent automatically with every request.
 - **Hard Guardrail Against Premature OA Sync**: Solidified in both built-in rules and `SKILL.md`—no premature Virtuoso OA `layout` writing/syncing during Auto Floorplan, Auto Routing, or discussions before clicking **Generate Virtuoso Layout** (read-only Reverse Import excepted).
 - **Linux Firefox / Firefox ESR Compatibility**: Eliminated Firefox Bug #874811 (`svg.clientWidth/Height === 0`), removed Firefox ESR 68–99 breaking JS/DOM APIs, locked explicit `.js`/`.css`/`.svg` MIME types in `bridge.py`, and allowed IPv4/IPv6 loopback on any local port for SSH forwarding.
-- **Virtuoso Ergonomics & Hierarchy Upgrades**: Added `Ctrl+E` (return up one level), `u` (undo), deterministic click-cycling through overlapping/stacked blocks, schematic double-click **Array Member Picker** (for arrayed subcells like `A<8:0>`), cross-library view-stop diagnostics, and stepped/complex bus expression validation.
+- **Virtuoso Ergonomics & Hierarchy Upgrades**: Added `Ctrl+E` (return up one level), `U` (undo), deterministic click-cycling through overlapping/stacked blocks, schematic double-click **Array Member Picker** (for arrayed subcells like `A<8:0>`), cross-library view-stop diagnostics, and stepped/complex bus expression validation.
 - **Stricter Pre-DRC, Via/Elbow Checks & Native Auto Via Blueprint**: `check_routing.js` now fails on empty routing and via-enclosure protrusion (`viaEnclosure`), plus emits structured advisories for crosswise straight-line dual vias (`viaOrientation`), coaxial/width mismatches (`transitionAlignment`), un-flushed L-corner stubs (`lCornerStub`), and underfilled wide overlaps (`underfilledViaOverlap`). `oa_workflow.py` enforces full leaf-device calibration coverage for `isStrictOneToOne` and adds native Virtuoso Auto Via (`viaGenerateViasAtPoint` + `useEntireOverlap`) blueprint sites and SKILL helpers.
 
 ## End-to-End Walkthrough
