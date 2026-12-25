@@ -708,6 +708,89 @@ class Workflow(unittest.TestCase):
         ).stdout)
         self.assertEqual(rep_after["overlaps"], 0)
 
+    def test_virtuoso_write_guard(self):
+        guard = PLUGIN / "hooks/guard_virtuoso.py"
+        tmp = Path(tempfile.mkdtemp(prefix="floorplan-guard-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "run.sh").write_text("#!/bin/sh\npython3 floorplan.py eval-skill --pid 1 --code 't'\n", encoding="utf-8")
+        (tmp / "safe.sh").write_text("echo hello\n", encoding="utf-8")
+
+        def ask(command=None, mode="auto", tool="Bash", **tool_input):
+            event = {"tool_name": tool, "permission_mode": mode, "cwd": str(tmp), "tool_input": tool_input or {"command": command}}
+            p = subprocess.run([sys.executable, str(guard)], input=json.dumps(event).encode(), capture_output=True, check=True)
+            return json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"] if p.stdout.strip() else None
+
+        fp = 'python3 "/opt/silica/scripts/floorplan.py"'
+        for cmd in (
+            fp + " eval-skill --pid 1 --mailbox /m --code 'list(1 2)'",
+            fp + " \\\n  eval-skill --pid 1 --code x",
+            "cd /x && F=floorplan.py; python3 $F eval-skill --pid 1 --file write.il",
+            fp + " prepare-replica --lib l --top t --pid 1 --mailbox /m",
+            fp + " capture --lib l --top t --pid 1 --create-replica --work w",
+            fp + " capture --lib l --top t --pid 1 --create-rep --work w",
+            fp + " calibrate-pcells --work w --pid 1 --apply",
+            fp + " prepare-replica --lib l --top t --pid 1; echo --out",
+            "python3 fp_link.py exec --pid 1 --code x",
+            "python3 -c 'import fp_link'",
+            "ssh eda 'python3 floorplan.py eval-skill --pid 1 --code x'",
+            "bash run.sh",
+            "echo x > /home/me/.fp_link/fp_ciw_12/req",
+            "grep x y; " + fp + " eval-skill --pid 1 --code x",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(ask(cmd), "ask")
+                self.assertEqual(ask(cmd, mode="bypassPermissions"), "deny")
+        for cmd in (
+            "ls -la", "bash safe.sh", "grep -rn eval-skill docs", "git status",
+            fp + " demo --work workspaces/demo", fp + " audit-routing --work w",
+            fp + " capture --lib l --top t --pid 1 --work w --remote-dir /x --ssh h",
+            fp + " prepare-replica --lib l --top t --out replica.il",
+            fp + " calibrate-pcells --work w --from-tsv cal.tsv --apply",
+            fp + " link-status --mailbox /m --pid 1", fp + " eval-skill --help",
+            f'python3 "{PLUGIN}/scripts/bridge.py" --work w wait --until-request',
+            f'python3 "{PLUGIN}/scripts/fp_link.py" status',
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(ask(cmd))
+        self.assertEqual(ask(tool="Write", file_path="/h/.fp_link/fp_ciw_12/a.req", content="x"), "ask")
+        self.assertIsNone(ask(tool="Write", file_path="/h/notes.md", content="eval-skill"))
+        broken = subprocess.run([sys.executable, str(guard)], input=b"not json", capture_output=True, check=True)
+        self.assertEqual(json.loads(broken.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_guard_ring_audit(self):
+        import fp_lib
+        floorplan.publish(self.work, self.demo / "hierarchy.tsv", self.demo / "graphics.tsv", "demo", "receiver", self.profile, routing_seed=self.demo_routing)
+        rt_path = self.work / "dist/routing-plan.js"
+        clean = fp_lib.load_js_object(rt_path)
+
+        def audit(edit):
+            rt = json.loads(json.dumps(clean))
+            edit(rt["masters"]["demo/input_pair"]["guardRings"][0], rt["masters"]["demo/receiver"]["guardRings"][0])
+            fp_lib.save_js_object(rt_path, "ROUTING_PLAN", rt)
+            p = subprocess.run(["node", str(PLUGIN / "scripts/check_routing.js"), str(self.work)], capture_output=True, text=True)
+            return json.loads(p.stdout)
+
+        base = audit(lambda pair, top: None)
+        self.assertTrue(base["ok"])
+        self.assertEqual(base["flattenedGuardRings"], 3)
+        self.assertEqual((base["advisoryCounts"]["guardRingOverlap"], base["advisoryCounts"]["guardRingDevice"]), (0, 0))
+
+        # The rings the demo used to ship with: A and B overlap, and B covers the EN buffer.
+        def old_rings(pair, top):
+            pair.update(outer=[-1.85, -0.55, 8.2, 6.25], inner=[-1.45, -0.15, 7.8, 5.85])
+            top.update(outer=[-2.2, -0.8, 8.6, 12.15], inner=[-1.9, -0.5, 8.3, 11.85])
+        old = audit(old_rings)
+        self.assertFalse(old["ok"])
+        self.assertEqual(old["counts"]["guardRingShort"], 0)
+        self.assertIn(("B/GR_PSUB_PAIR", "EN"), [(v["ring"], v["block"]) for v in old["violations"] if v["type"] == "guard_ring_block"])
+        self.assertIn(("A/GR_PSUB_PAIR", "B/GR_PSUB_PAIR"), [(v["ringA"], v["ringB"]) for v in old["advisories"] if v["type"] == "guard_ring_overlap"])
+
+        # Same geometry on different supplies is a short.
+        def other_net(pair, top):
+            old_rings(pair, top)
+            top["net"] = "VDD"
+        self.assertGreater(audit(other_net)["counts"]["guardRingShort"], 0)
+
     def test_agent_host_detection_prefers_claude_code(self):
         sys.path.insert(0, str(PLUGIN / "scripts"))
         import bridge

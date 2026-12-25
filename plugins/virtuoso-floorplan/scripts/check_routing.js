@@ -69,7 +69,34 @@ function resolveNet(localNet, netMap, prefix) {
   return prefix ? `${prefix}/${localNet}` : localNet;
 }
 
-function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix, outMetals, outVias) {
+const SUPPLY_NET = /^(?:[AD]?V(?:DD|SS)[A-Z0-9_]*|[AD]?GND[A-Z0-9_]*|VCC|VEE|0)!?$/i;
+
+// Supplies are often global rather than wired through a pin. Treat an unmapped
+// supply name as the same net everywhere, so equal supplies do not look shorted.
+function resolveRingNet(localNet, netMap, prefix) {
+  if (netMap && Object.hasOwn(netMap, localNet)) return netMap[localNet];
+  if (SUPPLY_NET.test(String(localNet || ""))) return localNet;
+  return resolveNet(localNet, netMap, prefix);
+}
+
+// A ring is a frame: four bars between its outer and inner boxes.
+function ringBars([ox0, oy0, ox1, oy1], [ix0, iy0, ix1, iy1]) {
+  return [[ox0, oy0, ox1, iy0], [ox0, iy1, ox1, oy1], [ox0, iy0, ix0, iy1], [ix1, iy0, ox1, iy1]]
+    .filter(b => b[2] > b[0] && b[3] > b[1]);
+}
+
+// Deepest overlap between two sets of boxes, as { depth, box }, or null.
+function deepestOverlap(as, bs, tol) {
+  let best = null;
+  for (const a of as) for (const b of bs) {
+    const box = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+    const depth = Math.min(box[2] - box[0], box[3] - box[1]);
+    if (depth > tol && (!best || depth > best.depth)) best = { depth, box };
+  }
+  return best;
+}
+
+function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix, outMetals, outVias, outRings, outDevices) {
   const rt = routingPlan?.masters?.[node.master];
   if (rt) {
     for (const seg of rt.wires || []) {
@@ -102,8 +129,25 @@ function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix
       });
     }
   }
+  for (const gr of rt?.guardRings || []) {
+    if (!Array.isArray(gr?.outer) || !Array.isArray(gr?.inner)) continue;
+    outRings.push({
+      id: prefix ? `${prefix}/${gr.id}` : gr.id,
+      type: gr.type,
+      net: resolveRingNet(gr.net, netMap, prefix),
+      source: prefix || node.id,
+      bars: ringBars(gr.outer, gr.inner).map(b => transformRect(...b, tx, ty, outerO))
+    });
+  }
   if (node.hard || !node.children.length) return;
   for (const child of node.children) {
+    if ((!child.children.length || child.hard) && child.w > 0 && child.h > 0) {
+      outDevices.push({
+        id: prefix ? `${prefix}/${child.id}` : child.id,
+        source: prefix || node.id,
+        rect: transformRect(child.x, child.y, child.x + child.w, child.y + child.h, tx, ty, outerO)
+      });
+    }
     if (!child.children.length || child.hard) continue;
     const childO = SharedFloorplan.compose(outerO, child.orientation);
     const childLocal = model.localBox(child);
@@ -117,7 +161,7 @@ function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix
       childNetMap[pin] = resolveNet(parentLocalNet, netMap, prefix);
     }
     const childPrefix = prefix ? `${prefix}/${child.id}` : child.id;
-    flattenRouting(model, routingPlan, child, tx + dx, ty + dy, childO, childNetMap, childPrefix, outMetals, outVias);
+    flattenRouting(model, routingPlan, child, tx + dx, ty + dy, childO, childNetMap, childPrefix, outMetals, outVias, outRings, outDevices);
   }
 }
 
@@ -140,7 +184,9 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
 
   const metals = [];
   const vias = [];
-  flattenRouting(model, routingPlan, rootNode, 0, 0, 0, null, "", metals, vias);
+  const rings = [];
+  const devices = [];
+  flattenRouting(model, routingPlan, rootNode, 0, 0, 0, null, "", metals, vias, rings, devices);
 
   // Inject calibrated device-internal metal plate blockages (e.g. MIM capacitor M5 bottom / M6 top plates)
   const calFile = path.join(dist, "pcell-calibration.json");
@@ -184,10 +230,11 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
   const advisories = [];
   const counts = {
     width: 0, short: 0, spacing: 0, viaSpacing: 0, viaEnclosure: 0,
-    crossHierarchyShort: 0, devicePlateShort: 0, openNet: 0, floatingDrop: 0, importedInternal: 0
+    crossHierarchyShort: 0, devicePlateShort: 0, openNet: 0, floatingDrop: 0, guardRingShort: 0, guardRingBlock: 0, importedInternal: 0
   };
   const advisoryCounts = {
-    viaEnclosureMargin: 0, viaOrientation: 0, transitionAlignment: 0, lCornerStub: 0, underfilledViaOverlap: 0
+    viaEnclosureMargin: 0, viaOrientation: 0, transitionAlignment: 0, lCornerStub: 0, underfilledViaOverlap: 0,
+    guardRingOverlap: 0, guardRingDevice: 0
   };
 
   // 1. Minimum metal width
@@ -266,6 +313,40 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
             violations.push({ type: "via_spacing", vtype, netA: a.net, netB: b.net, srcA: a.source, srcB: b.source, gap: Math.round(g * 1000) / 1000, minSpacing: minS });
           }
         }
+      }
+    }
+  }
+
+  // 3b. Guard rings against other guard rings, and against placed devices and hard cells
+  const r3 = v => Math.round(v * 1000) / 1000;
+  const describe = hit => ({ overlap: r3(hit.depth), box: hit.box.map(r3) });
+  for (let i = 0; i < rings.length; i++) {
+    const a = rings[i];
+    for (let j = i + 1; j < rings.length; j++) {
+      const b = rings[j];
+      const hit = deepestOverlap(a.bars, b.bars, tol);
+      if (!hit) continue;
+      const found = { ringA: a.id, ringB: b.id, netA: a.net, netB: b.net, typeA: a.type, typeB: b.type, ...describe(hit) };
+      if (a.net !== b.net) {
+        counts.guardRingShort++;
+        if (violations.length < 100) violations.push({ type: "guard_ring_short", ...found });
+      } else {
+        // Sharing a ring can be intentional, but only the PDK can say whether this overlap is legal.
+        advisoryCounts.guardRingOverlap++;
+        if (advisories.length < 100) advisories.push({ type: "guard_ring_overlap", ...found });
+      }
+    }
+    for (const d of devices) {
+      const hit = deepestOverlap(a.bars, [d.rect], tol);
+      if (!hit) continue;
+      const found = { ring: a.id, net: a.net, block: d.id, ...describe(hit) };
+      if (d.source !== a.source) {
+        counts.guardRingBlock++;
+        if (violations.length < 100) violations.push({ type: "guard_ring_block", ...found });
+      } else {
+        // In its own cell a PCell box can include well or implant that a ring may legally touch.
+        advisoryCounts.guardRingDevice++;
+        if (advisories.length < 100) advisories.push({ type: "guard_ring_device", ...found });
       }
     }
   }
@@ -608,8 +689,8 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
   const routedMasters = Object.keys(routingPlan.masters || {}).length;
   const routedMetals = Math.max(0, metals.length - devicePlateCount);
   const emptyRouting = routedMasters === 0 || (routedMetals === 0 && vias.length === 0);
-  const totalViolations = counts.width + counts.short + counts.spacing + counts.viaSpacing + counts.viaEnclosure + counts.openNet + counts.floatingDrop;
-  const totalAdvisories = advisoryCounts.viaEnclosureMargin + advisoryCounts.viaOrientation + advisoryCounts.transitionAlignment + advisoryCounts.lCornerStub + advisoryCounts.underfilledViaOverlap;
+  const totalViolations = counts.width + counts.short + counts.spacing + counts.viaSpacing + counts.viaEnclosure + counts.openNet + counts.floatingDrop + counts.guardRingShort + counts.guardRingBlock;
+  const totalAdvisories = advisoryCounts.viaEnclosureMargin + advisoryCounts.viaOrientation + advisoryCounts.transitionAlignment + advisoryCounts.lCornerStub + advisoryCounts.underfilledViaOverlap + advisoryCounts.guardRingOverlap + advisoryCounts.guardRingDevice;
   return {
     ok: !emptyRouting && totalViolations === 0,
     emptyRouting,
@@ -619,6 +700,7 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
     routedMetals,
     devicePlates: devicePlateCount,
     flattenedVias: vias.length,
+    flattenedGuardRings: rings.length,
     counts,
     totalViolations,
     violations,

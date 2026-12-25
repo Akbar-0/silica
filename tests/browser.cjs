@@ -526,6 +526,60 @@ async function main() {
     assert.deepEqual(ffErrors, []);
     await ffPage.close();
 
+    // 13. Phone layout: one column, hierarchy as a panel, no sideways scrolling, safe touch editing
+    const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const phone = await phoneContext.newPage();
+    phone.on("pageerror", e => errors.push(e.message));
+    for (const width of [360, 390, 770]) {
+      await phone.setViewportSize({ width, height: 844 });
+      await phone.goto(url + "?phone" + width + "#instance=receiver/A");
+      const wide = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `Page scrolls sideways by ${wide}px at ${width}px`);
+      assert.equal(await phone.locator("aside").isVisible(), false);
+    }
+    await phone.setViewportSize({ width: 390, height: 844 });
+    if (process.env.PHONE_SCREENSHOT) await phone.screenshot({ path: process.env.PHONE_SCREENSHOT, fullPage: true });
+    await phone.locator("#toggleTree").tap();
+    assert.equal(await phone.locator("aside").isVisible(), true);
+    if (process.env.PHONE_SCREENSHOT) await phone.screenshot({ path: process.env.PHONE_SCREENSHOT.replace(".png", "-tree.png") });
+    await phone.locator("#tree .node").first().tap();
+    assert.equal(await phone.locator("aside").isVisible(), false);
+    assert.equal(await phone.locator("#cellName").innerText(), "receiver");
+    await phone.goto(url + "?touch#instance=receiver/A");
+    await phone.locator("#svg").scrollIntoViewIfNeeded();
+    const cdp = await phoneContext.newCDPSession(phone);
+    const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const rdSel = '#svg g[data-block="receiver/A/RD"]';
+    const rdScale = async () => (await phone.locator(rdSel + " > rect").first().boundingBox());
+    const rdPose = () => phone.evaluate(() => {
+      const k = Object.keys(localStorage).find(x => x.startsWith("virtuoso-floorplan:layout:"));
+      return k ? JSON.stringify(JSON.parse(localStorage[k])["demo/input_pair"]?.RD) : null;
+    });
+    const swipe = async () => {
+      const b = await rdScale(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+      await touch("touchStart", [[x, y]]);
+      for (let i = 1; i <= 5; i++) await touch("touchMove", [[x - 6 * i, y - 5 * i]]);
+      await touch("touchEnd", []);
+    };
+    const pose0 = await rdPose();
+    await swipe();
+    assert.equal(await rdPose(), pose0, "Dragging an unselected block by touch must pan, not move it");
+    assert.equal(await phone.locator(rdSel).getAttribute("data-selected"), "true");
+    await swipe();
+    const pose1 = await rdPose();
+    assert.notEqual(pose1, pose0, "Dragging a selected block by touch must move it");
+    const before = await rdScale(), sb = await phone.locator("#svg").boundingBox();
+    assert.ok(before.x > sb.x && before.x + before.width < sb.x + sb.width, "Block must be in view");
+    const px = before.x + before.width / 2 - 20, py = before.y + before.height / 2 + 30;
+    await touch("touchStart", [[px - 30, py]]);
+    await touch("touchStart", [[px - 30, py], [px + 30, py]]);
+    for (let i = 1; i <= 6; i++) await touch("touchMove", [[px - 30 - 5 * i, py], [px + 30 + 5 * i, py]]);
+    await touch("touchEnd", []);
+    const zoomed = (await rdScale()).width / before.width;
+    assert.ok(zoomed > 1.7 && zoomed < 2.3, `Pinch from 60px to 120px should zoom about 2x, got ${zoomed}`);
+    assert.equal(await rdPose(), pose1, "Pinching must not move blocks");
+    await phoneContext.close();
+
     assert.equal(worker("release").bound, false);
     assert.deepEqual(errors, []);
     console.log("Passed v1.4.1 full browser regression: English-only UI, Agent Rules modal & snapshot attachment, hard lock (L), orthogonal/diagonal ruler (K), Ctrl+drag marquee box select, Firefox svg.clientWidth=0 resilience, routing overlay, all 4 actions, planHash isolation, and release.");

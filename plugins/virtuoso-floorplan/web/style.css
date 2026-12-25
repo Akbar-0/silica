@@ -1125,3 +1125,40 @@ small {
   border-radius:4px;
   padding:1px 6px;
 }
+
+/* Phones and tablets, including "Desktop site" on a phone: one column, with the
+   hierarchy as a panel that the header button opens. */
+@media(max-width:900px) {
+  header {height:auto;min-height:52px;padding:8px 12px;gap:8px 10px;flex-wrap:wrap}
+  .project {display:none}
+  .header-right {gap:8px}
+  main,.no-tree main {display:block;min-height:0}
+  aside {position:static;height:auto;max-height:46vh;border-right:0;border-bottom:1px solid #cbd4d1}
+  #tree {min-height:0;overflow:auto}
+  .sidefoot {display:none}
+  .editor {padding:12px 10px 24px;gap:10px}
+  .pagehead {display:block}
+  .pagehead h1 {display:none}
+  .path {font-size:15px;margin-bottom:8px}
+  .plan-actions {display:block}
+  .plan-actions textarea {width:100%;font-size:16px}
+  .action-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px;margin-top:10px}
+  .action-cell button {white-space:normal;min-height:44px;line-height:1.2}
+  .opt-toggle {white-space:normal}
+  .metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .metrics b {overflow-wrap:anywhere}
+  .plot {height:clamp(300px,52vh,620px)}
+  .drawings .deskhead {display:block}
+  .drawings .deskhead .tools {flex-wrap:nowrap;overflow-x:auto;margin-top:4px;-webkit-overflow-scrolling:touch}
+  .tools button {flex:none;min-height:40px;padding:4px 11px;font-size:14px}
+  .tools span {flex:none}
+  .detail {flex-wrap:wrap}
+  .hdr-btn,#toggleTree,.request button,.detail button {min-height:40px;padding-left:12px;padding-right:12px}
+  .branch .node,.branch .twist {min-height:40px}
+  .branch .twist {min-width:36px}
+  .modal-card {max-height:92vh;overflow:auto}
+}
+@media(max-width:480px) {
+  #saved {display:none}
+  .brand {letter-spacing:0;gap:8px}
+}

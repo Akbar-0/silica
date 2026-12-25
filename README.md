@@ -100,6 +100,10 @@ Run these inside Claude Code:
 
 The plugin also includes the `silica:layout-reviewer` agent, used for the independent two-round review.
 
+**Safety prompt:** Claude Code asks you before any Silica command that can write to Virtuoso, including in auto mode. If permission prompts are bypassed, those commands are blocked instead. This needs `python3` on your PATH and covers Silica's own commands, not other tools or scripts that reach Virtuoso another way.
+
+**On a phone:** the workbench switches to a single-column layout. Tap to select, drag a selected block to move it, pinch to zoom, and double-tap to enter a block.
+
 #### Other CLI agents
 
 **Codex**: clone this repository and register it from the repo root:
@@ -162,7 +166,7 @@ python scripts/bridge.py --work workspaces/demo serve --open
 - `plugins/virtuoso-floorplan/scripts/`: Read-only OA capture, 1:1 PCell calibration, headless quantization engine, programmatic layout primitives, recursive cross-hierarchy DRC pre-checker, OA layout reverse-importer, headless PNG renderer, Calibre signoff generator/parser, built-in `fp_link`, and local SQLite collaboration queue.
 - `plugins/virtuoso-floorplan/examples/demo/`: Self-contained synthetic mixed-signal demo workspace; the repository contains zero proprietary PDKs, designs, or credentials.
 
-Run the full Python unit test suite (11 tests) and Playwright end-to-end browser regression:
+Run the full Python unit test suite (13 tests) and Playwright end-to-end browser regression:
 
 ```sh
 python -B -m unittest discover -s tests -v

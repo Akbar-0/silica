@@ -114,6 +114,14 @@ globalThis.SchematicView=function({svg,atlas,revision,onPick,onEnter,onPickMembe
     }
     return best;
   }
+  if(I) I.onPinch(svg,()=>{down=null;lastClick=null;},(factor,x,y,dx,dy)=>{
+    const matrix=svg.getScreenCTM();
+    if(!drawing || !matrix || !matrix.a)return;
+    const p=new DOMPoint(x,y).matrixTransform(matrix.inverse());
+    zoom(factor,[p.x,p.y]);
+    const scale=svg.getScreenCTM().a,[vx,vy,vw,vh]=view;
+    setView([vx-dx/scale,vy-dy/scale,vw,vh]);
+  });
   svg.addEventListener("wheel",ev=>{
     if(!drawing)return;
     const matrix=svg.getScreenCTM();

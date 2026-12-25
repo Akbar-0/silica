@@ -580,7 +580,10 @@
         if(ev.ctrlKey && n.parent && n.w && n.h) {
           if(n.parent!==current)go(n.parent);
           toggleSelection(n);tree();details();draw();
-        } else go(n);
+        } else {
+          go(n);
+          if(narrowScreen() && n.children.length)setTree(false);
+        }
       };
       r.append(toggle,button);frag.append(r);
     }
@@ -857,7 +860,7 @@
       rulerMode ? tr("hintRulerMode") :
       showRouting && !rt ? tr("hintNoRouting",{n:routedCount}) :
       showRouting && rt ? tr("hintRoutingOn") :
-      current.hard?tr("hintHard"):tr("hintDefault")
+      current.hard?tr("hintHard"):tr(coarsePointer()?"hintTouch":"hintDefault")
     );
   }
   function render(){tree();info();draw();}
@@ -1065,6 +1068,23 @@
     }
     return hits;
   }
+  const mediaMatches=q=>typeof matchMedia==="function" && matchMedia(q).matches;
+  function coarsePointer(){return mediaMatches("(pointer:coarse)");}
+  function narrowScreen(){return mediaMatches("(max-width:900px)");}
+  let rulerBeforeTouch=null;
+  if(I) I.onPinch(svg,()=>{
+    if(drag)finish({pointerId:drag.pid},true);
+    if(rulerMode && rulerBeforeTouch) {
+      activeRuler=rulerBeforeTouch.active;
+      currentRulers().length=rulerBeforeTouch.count;
+      updateRulerButtons();
+    }
+  },(factor,x,y,dx,dy)=>{
+    const r=svg.getBoundingClientRect();
+    zoom(factor,[x-r.left,y-r.top]);
+    cam.cx-=dx/cam.s;cam.cy-=dy/cam.s;
+    draw();
+  });
   svg.addEventListener("contextmenu",ev=>{
     if(rulerMode && activeRuler) {
       ev.preventDefault();
@@ -1081,6 +1101,7 @@
     const [x,y]=point(ev);
     svg.focus({preventScroll:true});
     if(rulerMode) {
+      rulerBeforeTouch={active:activeRuler && {...activeRuler},count:currentRulers().length};
       const anchor=activeRuler?{x:activeRuler.x0,y:activeRuler.y0}:null;
       const snapped=snapRulerPoint(x,y,ev.altKey,anchor,!ev.shiftKey);
       if(!activeRuler) {
@@ -1121,10 +1142,12 @@
     const wasSingleSelectedInStack=chosen.size===1 && stack.includes(selected);
     const prevSelected=wasSingleSelectedInStack ? selected : null;
     const node=wasSingleSelectedInStack ? selected : (domNode && chosen.has(domNode) ? domNode : (stack[0] || domNode || null));
+    // On touch, only a block that is already selected moves, so panning cannot shift a layout by accident.
+    const touchPan=ev.pointerType==="touch" && Boolean(node) && !chosen.has(node);
     if(node && !chosen.has(node))only(node);
     else if(node)selected=node;
-    const lockedAttempt=Boolean(node && !current.hard && [...chosen].some(isLocked));
-    const members=(node && !current.hard && !lockedAttempt)?[...chosen].map(n=>({n,x:n.x,y:n.y})):[];
+    const lockedAttempt=Boolean(node && !touchPan && !current.hard && [...chosen].some(isLocked));
+    const members=(node && !touchPan && !current.hard && !lockedAttempt)?[...chosen].map(n=>({n,x:n.x,y:n.y})):[];
     drag={
       pid:ev.pointerId,n:members.length?node:null,clicked:node,members,lockedAttempt,
       stack,wasSingleSelectedInStack,prevSelected,
@@ -1442,10 +1465,12 @@
     draw();
   };
   $("find").addEventListener("input",tree);
-  $("toggleTree").onclick=()=>{
-    const hidden=document.body.classList.toggle("no-tree");
-    $("toggleTree").setAttribute("aria-expanded",String(!hidden));
-  };
+  function setTree(open) {
+    document.body.classList.toggle("no-tree",!open);
+    $("toggleTree").setAttribute("aria-expanded",String(open));
+  }
+  $("toggleTree").onclick=()=>setTree(document.body.classList.contains("no-tree"));
+  if(narrowScreen())setTree(false);
 
   function applyStaticI18n() {
     const setTxt=(id,k,v)=>{const n=$(id);if(n)n.textContent=tr(k,v);};

@@ -128,6 +128,7 @@ globalThis.FloorplanI18n = (() => {
     hintRoutingOn: "Routing & Guard Rings shown · Click wire/ring/port to cross-probe schematic · Click legend pills to toggle layers",
     hintHard: "Std-cell box from measured layout; internal MOS shown logically",
     hintDefault: "Edge snap · Hold Alt free drag · Ctrl+click/box select · R rotate · L lock · K ruler · U undo · Ctrl+E up",
+    hintTouch: "Tap to select, then drag to move · Drag elsewhere to pan · Pinch to zoom · Double-tap a block to enter",
     marqueeCount: "{n} selected",
     marqueeCountAdd: "+{n}",
     marqueeSelected: "Selected {n} block(s) (drag to move group, L lock, R rotate, Ctrl+Shift+drag to append)",
@@ -277,6 +278,47 @@ globalThis.FloorplanI18n = (() => {
     return fetch(url, opts).finally(() => clearTimeout(tid));
   }
 
+  // Two-finger pinch and pan. Register it before the element's other pointer handlers:
+  // it hides both fingers from them until every finger has lifted.
+  function onPinch(target, onStart, onMove) {
+    const touches = new Map();
+    let last = null, active = false;
+    const measure = () => {
+      const p = Array.from(touches.values());
+      return { d: Math.max(1, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])), x: (p[0][0] + p[1][0]) / 2, y: (p[0][1] + p[1][1]) / 2 };
+    };
+    target.addEventListener("pointerdown", ev => {
+      if (ev.pointerType !== "touch") return;
+      touches.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      // Redrawing removes the touched child, so the container must hold the pointer.
+      try { target.setPointerCapture(ev.pointerId); } catch {}
+      if (touches.size === 2) {
+        if (!active) onStart();
+        active = true;
+        last = measure();
+      }
+      if (active) ev.stopImmediatePropagation();
+    }, true);
+    target.addEventListener("pointermove", ev => {
+      if (!touches.has(ev.pointerId)) return;
+      touches.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      if (!active) return;
+      ev.stopImmediatePropagation();
+      if (touches.size !== 2) return;
+      const now = measure();
+      onMove(now.d / last.d, now.x, now.y, now.x - last.x, now.y - last.y);
+      last = now;
+    }, true);
+    const end = ev => {
+      if (!touches.delete(ev.pointerId) || !active) return;
+      ev.stopImmediatePropagation();
+      if (touches.size === 2) last = measure();
+      if (!touches.size) active = false;
+    };
+    target.addEventListener("pointerup", end, true);
+    target.addEventListener("pointercancel", end, true);
+  }
+
   function isLocalHost() {
     if (typeof location === "undefined") return false;
     if (location.protocol !== "http:" && location.protocol !== "https:") return false;
@@ -294,6 +336,7 @@ globalThis.FloorplanI18n = (() => {
     clearNode,
     uuid,
     fetchWithTimeout,
+    onPinch,
     isLocalHost
   };
 })();

@@ -69,6 +69,17 @@ python scripts/floorplan.py audit-routing --work workspaces/my_top --rules my-me
 python scripts/floorplan.py render --work workspaces/my_top --master mylib/my_block --out preview.png --routing
 ```
 
+The audit also compares guard rings across the hierarchy:
+
+| Result | Level | Meaning |
+|---|---|---|
+| `guard_ring_short` | violation | Rings on different nets overlap |
+| `guard_ring_block` | violation | A ring runs over a device or hard cell in another part of the hierarchy |
+| `guard_ring_overlap` | advisory | Rings on the same net overlap; check whether the PDK allows it |
+| `guard_ring_device` | advisory | A ring touches a device box in its own cell, which can include well or implant |
+
+Ring spacing and well rules are not checked. Unconnected supply names such as `VSS` are treated as one net across the hierarchy.
+
 ## 4. Read-only reverse import of an existing layout (Reverse Import)
 
 For reused modules that already have a mature layout, you can export the OA `layout` read-only and convert it automatically into a workbench routing overlay. Rectangles, paths, vias, labels and orthogonal polygons (split exactly into rectangles with a horizontal scanline) are supported:
