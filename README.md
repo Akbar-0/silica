@@ -2,7 +2,7 @@
 
 > Developed by **Sining Pan Group, Tsinghua University (THU PSN Group)**. This fork is English-only.
 
-An **out-of-the-box, zero-external-bridge** **AI-collaborative analog & mixed-signal IC floorplanning workbench plugin** for Cadence Virtuoso (compatible with **Codex**, **Antigravity / Gemini**, **Claude Code**, and general CLI coding agents). It ships with a built-in **zero-port, zero-LSF/Slurm-slot** Virtuoso CIW mailbox link (`fp_link`)—just paste a single `load(...)` line in your target CIW to connect.
+An **out-of-the-box, zero-external-bridge** **AI-collaborative analog & mixed-signal IC floorplanning workbench plugin** for Cadence Virtuoso, built primarily for **Claude Code** (also works with **Codex**, **Antigravity / Gemini**, and other CLI coding agents). It ships with a built-in **zero-port, zero-LSF/Slurm-slot** Virtuoso CIW mailbox link (`fp_link`)—just paste a single `load(...)` line in your target CIW to connect.
 
 Rather than letting an agent blindly burn tokens and wait minutes per Virtuoso OA rebuild from rough sketches, Virtuoso Floorplan **measures true 1:1 PCell dimensions directly from your PDK**, clones a **controlled working replica** in the same library (keeping all original cells strictly read-only), and launches a fast local hierarchical browser workbench: navigate hierarchy on the left, interactively drag/mirror/rotate single-finger MOS and multi-unit passive arrays with live multi-layer routing overlay in the center, and cross-probe the synchronized schematic on the right.
 
@@ -83,25 +83,35 @@ Checking **Independent dual-agent review** automatically invokes a separate revi
 
 ### 1. Install the Plugin
 
-**For Codex**: clone this repository and register it from the repo root:
+#### Claude Code (primary)
 
-```sh
-git clone https://github.com/BlackieOnly/virtuoso-floorplan.git
-cd virtuoso-floorplan
-codex plugin marketplace add .
-codex plugin add virtuoso-floorplan@analog-layout-tools
-```
-
-**For Claude Code**: run these inside Claude Code:
+Run these inside Claude Code:
 
 ```text
 /plugin marketplace add Akbar-0/silica
 /plugin install silica@silica
 ```
 
-Then use `/silica:demo` to open the offline demo, `/silica:start` to connect the workbench buttons to your session, and `/silica:stop` to disconnect.
+| Command | What it does |
+|---|---|
+| `/silica:demo` | Builds and opens the offline demo workbench |
+| `/silica:start [workspace]` | Connects the workbench buttons to your session |
+| `/silica:stop [workspace]` | Disconnects the session and leaves the workbench open |
 
-**For Antigravity (Gemini) / other CLI agents**: clone the repo and load [SKILL.md](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) alongside `plugins/virtuoso-floorplan/scripts/`. When binding the local queue, pass `--chat-id <session-id> --agent-name Antigravity` (or set `FLOORPLAN_CHAT_ID` and `FLOORPLAN_AGENT_NAME`).
+The plugin also includes the `silica:layout-reviewer` agent, used for the independent two-round review.
+
+#### Other CLI agents
+
+**Codex**: clone this repository and register it from the repo root:
+
+```sh
+git clone https://github.com/Akbar-0/silica.git
+cd silica
+codex plugin marketplace add .
+codex plugin add virtuoso-floorplan@analog-layout-tools
+```
+
+**Antigravity (Gemini) and others**: clone the repo and load [SKILL.md](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) alongside `plugins/virtuoso-floorplan/scripts/`. If the host is not detected automatically, pass `--chat-id <session-id> --agent-name <name>` when binding the queue (or set `FLOORPLAN_CHAT_ID` and `FLOORPLAN_AGENT_NAME`).
 
 ### 2. Connect to Cadence Virtuoso in 3 Steps (Built-in `fp_link`)
 
@@ -152,7 +162,7 @@ python scripts/bridge.py --work workspaces/demo serve --open
 - `plugins/virtuoso-floorplan/scripts/`: Read-only OA capture, 1:1 PCell calibration, headless quantization engine, programmatic layout primitives, recursive cross-hierarchy DRC pre-checker, OA layout reverse-importer, headless PNG renderer, Calibre signoff generator/parser, built-in `fp_link`, and local SQLite collaboration queue.
 - `plugins/virtuoso-floorplan/examples/demo/`: Self-contained synthetic mixed-signal demo workspace; the repository contains zero proprietary PDKs, designs, or credentials.
 
-Run the full Python unit test suite (10 tests) and Playwright end-to-end browser regression:
+Run the full Python unit test suite (11 tests) and Playwright end-to-end browser regression:
 
 ```sh
 python -B -m unittest discover -s tests -v

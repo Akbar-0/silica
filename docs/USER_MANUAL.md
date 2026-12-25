@@ -14,8 +14,8 @@ This manual is written for **analog / mixed-signal IC designers and research gro
                    → AI confirms original cells are read-only, clones controlled replica <TOP>_<agent>,
                      calibrates 1:1 PCell sizes, captures schematics, and opens the local web workbench
     ↓
-[Step 2 · Chat]    Start queue listener (async hosts like Antigravity listen automatically in background;
-                   in Codex, say "start floorplan")
+[Step 2 · Chat]    Start queue listener (Claude Code: run /silica:start; Codex: say "start floorplan";
+                   Antigravity can listen automatically in background)
     ↓
 [Step 3 · Browser] Drag/rotate/mirror blocks + cross-probe schematic + type intent in the unified box
                    and trigger any of the four buttons (same replica & port throughout):
@@ -46,12 +46,17 @@ This manual is written for **analog / mixed-signal IC designers and research gro
 ### 0.1 Local Environment
 - **Host machine**: Python 3.10+, Node.js 18+, and a modern browser (Chrome / Edge). Optional: `matplotlib` if you want headless high-resolution PNG review exports.
 - **AI Agent Host** (pick any):
+  - **Claude Code (primary)**: run these inside Claude Code:
+    ```text
+    /plugin marketplace add Akbar-0/silica
+    /plugin install silica@silica
+    ```
   - **Codex**: run from the repository root:
     ```sh
     codex plugin marketplace add .
     codex plugin add virtuoso-floorplan@analog-layout-tools
     ```
-  - **Antigravity (Gemini) / Claude Code / other CLI agents**: load [SKILL.md](../plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) in your project to access all scripts and the collaboration queue.
+  - **Antigravity (Gemini) / other CLI agents**: load [SKILL.md](../plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) in your project to access all scripts and the collaboration queue.
 
 ### 0.2 Connect to a Dedicated Virtuoso Instance in One Line (Built-in `fp_link`)
 To let your agent read schematics, reverse-import existing layouts, or write back controlled OA replicas, use the built-in zero-port, zero-scheduler-slot mailbox link:
@@ -113,8 +118,9 @@ Start a chat session and provide your **connection info, CIW PID, library, TOP c
 
 Once the browser opens, inspect the hierarchy tree and schematic cross-probing or drag blocks freely. **Before clicking the four AI collaboration buttons on the top right**, make sure your chat is listening:
 
+> In **Claude Code**, run **`/silica:start ./workspaces/my_top`**.  
 > In **Codex**, say **"start floorplan"**.  
-> In **Antigravity / Claude Code**, background listening can start automatically when the workbench launches, or say *"bind `./workspaces/my_top` and start listening"*.
+> In **Antigravity**, background listening can start automatically when the workbench launches, or say *"bind `./workspaces/my_top` and start listening"*.
 
 Every button click in the browser is queued in SQLite and automatically picked up by your active chat session.
 
@@ -188,9 +194,9 @@ Select the target hierarchy level, enter your specific intent in the top-right i
 
 ## 4. Step 4: Stop Collaboration
 
-When you finish a layout session, tell your chat:
+When you finish a layout session, use:
 
-> **"stop floorplan"**
+> **`/silica:stop`** in Claude Code, or **"stop floorplan"** in other agents
 
 The agent runs `bridge.py release` to unbind the queue. **The local web server stays alive**, so you can keep browsing hierarchy, toggling metal layers, and dragging drafts offline (saved automatically in browser `localStorage`).
 

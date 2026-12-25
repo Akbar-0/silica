@@ -31,28 +31,37 @@ def finite(v):
     return type(v) in (int, float) and math.isfinite(v) and abs(v) < 1e10
 
 
+# Session variables set by each agent host, in priority order. Claude Code comes first.
+# FLOORPLAN_CHAT_ID / FLOORPLAN_AGENT_NAME and the CLI flags override all of them.
+AGENT_HOSTS = (
+    ("CLAUDE_CODE_SESSION_ID", "Claude"),
+    ("CLAUDE_SESSION_ID", "Claude"),
+    ("CODEX_THREAD_ID", "Codex"),
+    ("ANTIGRAVITY_CONVERSATION_ID", "Antigravity"),
+)
+
+
+def _env(key):
+    return (os.environ.get(key) or "").strip()
+
+
 def current_chat_id(explicit=None):
     if explicit:
         return str(explicit).strip()
-    for key in ("FLOORPLAN_CHAT_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"):
-        val = os.environ.get(key)
-        if val and val.strip():
-            return val.strip()
+    for key in ("FLOORPLAN_CHAT_ID", *(key for key, _ in AGENT_HOSTS)):
+        if _env(key):
+            return _env(key)
     return None
 
 
 def detect_agent_name(explicit=None):
     if explicit:
         return str(explicit).strip()
-    env_name = os.environ.get("FLOORPLAN_AGENT_NAME")
-    if env_name and env_name.strip():
-        return env_name.strip()
-    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
-        return "Antigravity"
-    if os.environ.get("CODEX_THREAD_ID"):
-        return "Codex"
-    if os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID"):
-        return "Claude"
+    if _env("FLOORPLAN_AGENT_NAME"):
+        return _env("FLOORPLAN_AGENT_NAME")
+    for key, name in AGENT_HOSTS:
+        if _env(key):
+            return name
     return "AI"
 
 
@@ -375,7 +384,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", required=True, type=Path, help="generated design workspace")
     parser.add_argument("--chat-id", help="explicit chat/session id (overrides env)")
-    parser.add_argument("--agent-name", help="display name for the bound AI assistant (e.g. Codex, Antigravity, Claude)")
+    parser.add_argument("--agent-name", help="display name for the bound AI assistant (e.g. Claude, Codex, Antigravity)")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("bind", help="bind this project queue to the current chat")
     sub.add_parser("release", help="stop this chat from taking more work and release the binding")

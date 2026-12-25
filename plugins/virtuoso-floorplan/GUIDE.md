@@ -23,13 +23,13 @@ python scripts/floorplan.py eval-skill --mailbox /home/me/.fp_link --pid 12345 -
 After choosing the original `lib/top`, using `--create-replica` directly is recommended. It first safely clones `<top>_<agent>` in the same library and keeps the original strictly read-only. Later dummy additions, schematic edits and OA write-back all happen in that same replica:
 
 ```sh
-python scripts/floorplan.py capture --mailbox /home/me/.fp_link --pid 12345 --lib mylib --top my_top --create-replica --agent-tag codex --profile my-pdk.json --remote-dir /project/me/exports --ssh eda-login --work workspaces/my_top
+python scripts/floorplan.py capture --mailbox /home/me/.fp_link --pid 12345 --lib mylib --top my_top --create-replica --agent-tag claude --profile my-pdk.json --remote-dir /project/me/exports --ssh eda-login --work workspaces/my_top
 ```
 
 You can also create the replica on its own first with `prepare-replica` (supports the offline mode `--out replica.il`):
 
 ```sh
-python scripts/floorplan.py prepare-replica --mailbox /home/me/.fp_link --pid 12345 --ssh eda-login --lib mylib --top my_top --agent-tag codex
+python scripts/floorplan.py prepare-replica --mailbox /home/me/.fp_link --pid 12345 --ssh eda-login --lib mylib --top my_top --agent-tag claude
 ```
 
 - If the server directory is already mounted locally, use `--mount /mnt/project/me/exports` and `--mailbox-mount /mnt/home/me/.fp_link` instead of `--ssh` (no SSH needed).
@@ -85,15 +85,15 @@ You can also click **Reverse Import** in the web page (with **Include guard ring
 
 ## 5. Multi-agent collaboration queue and the four action buttons
 
-Start the local workbench and bind the current chat:
+In Claude Code, `/silica:start` does all of this for you. To start the local workbench and bind a chat by hand:
 
 ```sh
 python scripts/bridge.py --work workspaces/my_top serve --open
-python scripts/bridge.py --work workspaces/my_top --chat-id my-session --agent-name Antigravity bind
+python scripts/bridge.py --work workspaces/my_top --chat-id my-session --agent-name Claude bind
 python scripts/bridge.py --work workspaces/my_top --chat-id my-session wait --seconds 45
 ```
 
-If `FLOORPLAN_CHAT_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` or `CLAUDE_CODE_SESSION_ID` already exists in the environment, you can omit `--chat-id`.
+You can omit `--chat-id` when the environment already contains a session variable. They are checked in this order: `FLOORPLAN_CHAT_ID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`. If you launch another agent from inside Claude Code, set `FLOORPLAN_CHAT_ID` and `FLOORPLAN_AGENT_NAME` so it is not mistaken for Claude.
 
 The **Guidance / Requirements** box at the top of the web page serves all four buttons. The submitted snapshot contains `action` and `actionOptions` as follows:
 
@@ -109,10 +109,10 @@ The **Guidance / Requirements** box at the top of the web page serves all four b
 The `oa-blueprint` command converts the **live browser snapshot** into an OA coordinate blueprint (Y up). The snapshot (`--snapshot`) takes priority over static files on disk, so the user's latest manual placement and the `Auto Floorplan` coordinates in the web page are never lost. The command automatically recognizes tightly abutted MOS rows and resistor/dummy stacks, computes `oaAlignedCenter` (aligned to the original's native `w + segSp`), and carries the prefilled DRC/LVS/Antenna/PEX rulefile list:
 
 ```sh
-python scripts/floorplan.py oa-blueprint --work workspaces/my_top --master mylib/my_block_codex --snapshot request_snapshot.json --out oa_blueprint.json --agent-tag codex
+python scripts/floorplan.py oa-blueprint --work workspaces/my_top --master mylib/my_block_claude --snapshot request_snapshot.json --out oa_blueprint.json --agent-tag claude
 
 # Generate generic Calibre SVRF templates and a POSIX batch script (checks threads <= max_threads automatically)
-python scripts/floorplan.py signoff-prep --work workspaces/my_top --cell my_block_codex --gds /project/me/my_block_codex.gds --cdl /project/me/my_block_codex.cdl --out-dir signoff_run --stages drc,antenna,lvs --threads 2 --scheduler bsub --remote-dir /project/me/signoff_run
+python scripts/floorplan.py signoff-prep --work workspaces/my_top --cell my_block_claude --gds /project/me/my_block_claude.gds --cdl /project/me/my_block_claude.cdl --out-dir signoff_run --stages drc,antenna,lvs --threads 2 --scheduler bsub --remote-dir /project/me/signoff_run
 
 # Parse Calibre DRC / Antenna / LVS / ERC / PEX reports into structured JSON (--strict returns non-zero unless everything passes)
 python scripts/floorplan.py signoff-parse --dir signoff_run --out signoff_report.json

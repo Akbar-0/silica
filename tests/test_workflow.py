@@ -61,7 +61,7 @@ class Workflow(unittest.TestCase):
             bridge.active_design.cache_clear()
             top_name, revision = bridge.active_design()
             store = bridge.Store(self.root / "test.db")
-            with patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATION_ID": "ag-conv-1"}, clear=False):
+            with patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATION_ID": "ag-conv-1", "CLAUDE_CODE_SESSION_ID": "", "CLAUDE_SESSION_ID": "", "CODEX_THREAD_ID": "", "FLOORPLAN_CHAT_ID": "", "FLOORPLAN_AGENT_NAME": ""}, clear=False):
                 bound = store.bind_worker()
                 self.assertTrue(bound["bound"])
                 self.assertEqual(bound["agentName"], "Antigravity")
@@ -707,6 +707,20 @@ class Workflow(unittest.TestCase):
             check=True, capture_output=True, text=True,
         ).stdout)
         self.assertEqual(rep_after["overlaps"], 0)
+
+    def test_agent_host_detection_prefers_claude_code(self):
+        sys.path.insert(0, str(PLUGIN / "scripts"))
+        import bridge
+        cases = [
+            ({"CLAUDE_CODE_SESSION_ID": "cc", "CODEX_THREAD_ID": "cx", "ANTIGRAVITY_CONVERSATION_ID": "ag"}, ("cc", "Claude")),
+            ({"CODEX_THREAD_ID": "cx", "ANTIGRAVITY_CONVERSATION_ID": "ag"}, ("cx", "Codex")),
+            ({"ANTIGRAVITY_CONVERSATION_ID": "ag"}, ("ag", "Antigravity")),
+            ({"CLAUDE_CODE_SESSION_ID": "cc", "FLOORPLAN_CHAT_ID": "me", "FLOORPLAN_AGENT_NAME": "Mine"}, ("me", "Mine")),
+            ({}, (None, "AI")),
+        ]
+        for env, expected in cases:
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                self.assertEqual((bridge.current_chat_id(), bridge.detect_agent_name()), expected)
 
     def test_v1_4_0_firefox_compat_rules_api_and_guardrail(self):
         """Verify v1.4.0 Linux Firefox ESR compatibility, bridge MIME & loopback host checks,
