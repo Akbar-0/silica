@@ -92,7 +92,16 @@ codex plugin marketplace add .
 codex plugin add virtuoso-floorplan@analog-layout-tools
 ```
 
-**For Antigravity (Gemini) / Claude Code / other CLI agents**: clone the repo and load [SKILL.md](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) alongside `plugins/virtuoso-floorplan/scripts/`. When binding the local queue, pass `--chat-id <session-id> --agent-name Antigravity` (or set `FLOORPLAN_CHAT_ID` and `FLOORPLAN_AGENT_NAME`).
+**For Claude Code**: run these inside Claude Code:
+
+```text
+/plugin marketplace add Akbar-0/silica
+/plugin install silica@silica
+```
+
+Then use `/silica:demo` to open the offline demo, `/silica:start` to connect the workbench buttons to your session, and `/silica:stop` to disconnect.
+
+**For Antigravity (Gemini) / other CLI agents**: clone the repo and load [SKILL.md](plugins/virtuoso-floorplan/skills/virtuoso-floorplan/SKILL.md) alongside `plugins/virtuoso-floorplan/scripts/`. When binding the local queue, pass `--chat-id <session-id> --agent-name Antigravity` (or set `FLOORPLAN_CHAT_ID` and `FLOORPLAN_AGENT_NAME`).
 
 ### 2. Connect to Cadence Virtuoso in 3 Steps (Built-in `fp_link`)
 

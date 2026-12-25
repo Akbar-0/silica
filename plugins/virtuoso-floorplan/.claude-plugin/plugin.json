@@ -1,0 +1,19 @@
+{
+  "name": "silica",
+  "displayName": "Silica",
+  "version": "0.1.0",
+  "description": "AI-assisted analog and mixed-signal IC floorplanning for Cadence Virtuoso: browser workbench, routing pre-checks, reverse import and reviewed layout generation.",
+  "author": {
+    "name": "Akbar-0"
+  },
+  "homepage": "https://github.com/Akbar-0/silica",
+  "repository": "https://github.com/Akbar-0/silica",
+  "license": "MIT",
+  "keywords": [
+    "analog",
+    "ic-layout",
+    "floorplan",
+    "virtuoso",
+    "eda"
+  ]
+}

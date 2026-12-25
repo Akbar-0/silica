@@ -1,6 +1,6 @@
 # Connection, PDK & Workflow Guide (v1.4.1)
 
-> For end-to-end steps and chat prompt templates written for engineers (built-in zero-dependency `fp_link` setup, creating a controlled replica at the start, specifying DRC/LVS rulefiles early, the four web buttons, and the closed-loop independent dual-agent review), read the full [User Manual](../../docs/USER_MANUAL.md) first.
+> For end-to-end steps and chat prompt templates written for engineers (built-in zero-dependency `fp_link` setup, creating a controlled replica at the start, specifying DRC/LVS rulefiles early, the four web buttons, and the closed-loop independent dual-agent review), read the full [User Manual](https://github.com/Akbar-0/silica/blob/main/docs/USER_MANUAL.md) first.
 
 Run the commands below from the `plugins/virtuoso-floorplan` directory. Python 3.10+ runs the built-in CIW mailbox link, capture, modeling, queue and reverse import. Node.js 18+ runs the headless quantization engine, initial-placement checks and recursive cross-hierarchy DRC pre-check. The PNG renderer additionally uses the optional dependency `matplotlib`.
 
@@ -93,7 +93,7 @@ python scripts/bridge.py --work workspaces/my_top --chat-id my-session --agent-n
 python scripts/bridge.py --work workspaces/my_top --chat-id my-session wait --seconds 45
 ```
 
-If `FLOORPLAN_CHAT_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` or `CLAUDE_SESSION_ID` already exists in the environment, you can omit `--chat-id`.
+If `FLOORPLAN_CHAT_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` or `CLAUDE_CODE_SESSION_ID` already exists in the environment, you can omit `--chat-id`.
 
 The **Guidance / Requirements** box at the top of the web page serves all four buttons. The submitted snapshot contains `action` and `actionOptions` as follows:
 

@@ -34,7 +34,7 @@ def finite(v):
 def current_chat_id(explicit=None):
     if explicit:
         return str(explicit).strip()
-    for key in ("FLOORPLAN_CHAT_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "CLAUDE_SESSION_ID"):
+    for key in ("FLOORPLAN_CHAT_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"):
         val = os.environ.get(key)
         if val and val.strip():
             return val.strip()
@@ -51,7 +51,7 @@ def detect_agent_name(explicit=None):
         return "Antigravity"
     if os.environ.get("CODEX_THREAD_ID"):
         return "Codex"
-    if os.environ.get("CLAUDE_SESSION_ID"):
+    if os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID"):
         return "Claude"
     return "AI"
 
