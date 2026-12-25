@@ -87,10 +87,10 @@ def leaf(i, rule, cal_variants=None):
             if cal and cal.get("realSize"):
                 unit=[round(float(cal["realSize"][0]),4),round(float(cal["realSize"][1]),4)]
                 i["pcellCal"]=sig
-                note=f"单指 W/L {width:g}/{length:g} µm · {nf} 指 × {m} 倍 · 实测 PCell 1:1 ({unit[0]:g}×{unit[1]:g} µm)"
+                note=f"Finger W/L {width:g}/{length:g} µm · {nf} fingers × m={m} · measured PCell 1:1 ({unit[0]:g}×{unit[1]:g} µm)"
             else:
                 unit=rule.get("unit_size_um",[length+.96,width+.8])
-                note=f"单指 W/L {width:g}/{length:g} µm · {nf} 指 × {m} 倍 · 外框估算"
+                note=f"Finger W/L {width:g}/{length:g} µm · {nf} fingers × m={m} · estimated box"
             i["mos"]=dict(fingers=nf,copies=m,length=length,fingerWidth=width,unitSize=unit)
             w,h=tile(unit[0]*nf,unit[1],m)
         elif "size_um" in rule:
@@ -107,16 +107,16 @@ def leaf(i, rule, cal_variants=None):
             if cal and cal.get("realSize"):
                 uw,uh=round(float(cal["realSize"][0]),4),round(float(cal["realSize"][1]),4)
                 i["pcellCal"]=sig if sig in cal_variants else f"{i['master']}|unit"
-                src_note="实测 PCell 1:1"
+                src_note="Measured PCell 1:1"
             else:
                 uw,uh=rule["size_um"]
-                src_note="工艺配置"
+                src_note="PDK profile"
             if rule.get("split_units") and m>1:
                 i["unitArray"]=dict(count=m,unitSize=[uw,uh],label=f"{uw:g}×{uh:g} µm")
                 w,h=tile(uw,uh,m)
-                note=f"{src_note}多单元阵列 · {m} 单元 × {uw:g}×{uh:g} µm"
+                note=f"{src_note} multi-unit array · {m} units × {uw:g}×{uh:g} µm"
             else:
-                w,h=uw,uh;note=f"{src_note}实例外框 ({uw:g}×{uh:g} µm)"
+                w,h=uw,uh;note=f"{src_note} instance box ({uw:g}×{uh:g} µm)"
         elif kind in {"res","cap"}:
             scale=rule.get("length_scale_um",1e6)
             w,h=value(p,"w")*scale,value(p,"l")*scale
@@ -133,12 +133,12 @@ def leaf(i, rule, cal_variants=None):
                 if cal and cal.get("realSize"):
                     uw,uh=round(float(cal["realSize"][0]),4),round(float(cal["realSize"][1]),4)
                     i["pcellCal"]=sig
-                    note=f"实测 PCell 1:1 电阻 ({uw:g}×{uh:g} µm)"
+                    note=f"Measured PCell 1:1 resistor ({uw:g}×{uh:g} µm)"
                 else:
                     uw,uh=h+lm,series*w+(series-1)*gap+wm
-                    note="原理图几何与经验引出余量估算"
+                    note="Estimated from schematic geometry plus empirical lead-out margin"
                 if rule.get("split_units") and m*int(par)>1:
-                    i["unitArray"]=dict(count=m*int(par),unitSize=[round(uw,4),round(uh,4)],label="分段电阻单元")
+                    i["unitArray"]=dict(count=m*int(par),unitSize=[round(uw,4),round(uh,4)],label="Segmented resistor unit")
                 w,h=tile(uw,uh,m*int(par))
             else:
                 i["capGeom"]=dict(w=round(w,4),l=round(h,4))
@@ -147,23 +147,23 @@ def leaf(i, rule, cal_variants=None):
                 if cal and cal.get("realSize"):
                     uw,uh=round(float(cal["realSize"][0]),4),round(float(cal["realSize"][1]),4)
                     i["pcellCal"]=sig
-                    note=f"实测 PCell 1:1 电容 ({uw:g}×{uh:g} µm)"
+                    note=f"Measured PCell 1:1 capacitor ({uw:g}×{uh:g} µm)"
                 else:
                     uw,uh=w+1,h+1
-                    note="原理图几何与经验引出余量估算"
+                    note="Estimated from schematic geometry plus empirical lead-out margin"
                 if rule.get("split_units") and m>1:
-                    i["unitArray"]=dict(count=m,unitSize=[round(uw,4),round(uh,4)],label="单位电容")
+                    i["unitArray"]=dict(count=m,unitSize=[round(uw,4),round(uh,4)],label="Unit capacitor")
                 w,h=tile(uw,uh,m)
         elif kind in {"idealC","idealR"}:
             w=h=math.sqrt(value(p,"c")*1e15*m/2 if kind=="idealC" else value(p,"r")*m/1000)
-            note="理想元件等面积估算，2 fF/µm² 或 1 kΩ/□"
-        elif kind=="probe":w=h=0;note="零面积探针"
-        else:raise ValueError("未映射的 master")
+            note="Ideal device equal-area estimate, 2 fF/µm² or 1 kΩ/□"
+        elif kind=="probe":w=h=0;note="Zero-area probe"
+        else:raise ValueError("unmapped master")
         if not math.isfinite(w+h) or (kind!="probe" and min(w,h)<=0):raise ValueError("invalid size")
     except (ValueError,KeyError,ZeroDivisionError) as exc:
         if rule:raise ValueError(f"{i['master']} / {i['name']}: {exc}") from exc
         i.pop("mos",None)
-        w=h=2;kind="unknown";note=f"待标定占位 2 × 2 µm · {exc}"
+        w=h=2;kind="unknown";note=f"Uncalibrated placeholder 2 × 2 µm · {exc}"
     return dict(i,size=[w,h],kind=kind,note=note)
 
 

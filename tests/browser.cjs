@@ -57,28 +57,28 @@ async function main() {
     assert.equal(await page.locator("#inspectName").textContent(), "P");
 
     // 3. Reused guidance box -> Auto Floorplan
-    await page.locator("#guidance").fill("保持两侧重心，将短接电阻移至外围。");
+    await page.locator("#guidance").fill("Keep both sides balanced and move the shorted resistor ≥ 2 µm outward.");
     await page.locator("#auto").click();
-    await page.locator("#requestStatus").filter({ hasText: /已排队/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Queued/ }).waitFor();
     const job1 = worker("wait", "--seconds", "0"), s1 = job1.snapshot;
     assert.equal(s1.action, "floorplan");
-    assert.equal(s1.userGuidance, "保持两侧重心，将短接电阻移至外围。");
+    assert.equal(s1.userGuidance, "Keep both sides balanced and move the shorted resistor ≥ 2 µm outward.");
     assert.equal(s1.master, "demo/input_pair");
     assert.deepEqual(s1.dummyDevices.map(d => d.owner).sort(), ["EDGE", "RD"]);
     const rd = s1.blocks.find(b => b.path.endsWith("/RD"));
     const ans1 = path.join(tmp, "answer1.json");
-    fs.writeFileSync(ans1, JSON.stringify({ moves: [{ path: rd.path, x: 45, y: 10 }], reason: "短接电阻已移至外围" }));
+    fs.writeFileSync(ans1, JSON.stringify({ moves: [{ path: rd.path, x: 45, y: 10 }], reason: "Shorted resistor moved outward" }));
     assert.equal(worker("reply", job1.id, job1.claim, "--file", ans1).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /AI 已调整 1 个实例/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /AI adjusted 1 instances/ }).waitFor();
     assert.equal(await page.locator("#guidance").inputValue(), "");
 
     // 4. Reused guidance box -> Auto Routing (live inline routing update)
-    await page.locator("#guidance").fill("加固 M3 差分对称走线");
+    await page.locator("#guidance").fill("Strengthen symmetric M3 differential routing");
     await page.locator("#autoRoute").click();
-    await page.locator("#requestStatus").filter({ hasText: /已排队.*Auto Routing/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Queued.*Auto Routing/ }).waitFor();
     const job2 = worker("wait", "--seconds", "0");
     assert.equal(job2.snapshot.action, "routing");
-    assert.equal(job2.snapshot.userGuidance, "加固 M3 差分对称走线");
+    assert.equal(job2.snapshot.userGuidance, "Strengthen symmetric M3 differential routing");
     const ans2 = path.join(tmp, "answer2.json");
     fs.writeFileSync(ans2, JSON.stringify({
       moves: [],
@@ -89,51 +89,51 @@ async function main() {
         ports: [{ name: "OUT", net: "OUT", x: 6.0, y: 2.0 }],
         summary: { guardRings: 0, bodyViaGuardRing: 0, wires: 1, vias: 0, shorts: 0 }
       },
-      reason: "M4 输出干线已更新"
+      reason: "M4 output trunk updated"
     }));
     assert.equal(worker("reply", job2.id, job2.claim, "--file", ans2).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /已更新 input_pair 布线/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /updated input_pair routing/ }).waitFor();
     assert.equal(await page.locator('#svg [data-wire-layer="M4"]').count(), 1);
 
     // 5. Reused guidance box -> Reverse Import
-    await page.locator("#guidance").fill("从旧库只读导入 input_pair 版图");
+    await page.locator("#guidance").fill("Import the input_pair layout read-only from the old library");
     await page.locator("#reverseImport").click();
-    await page.locator("#requestStatus").filter({ hasText: /已排队.*反向导入/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Queued.*Reverse Import/ }).waitFor();
     const job3 = worker("wait", "--seconds", "0");
     assert.equal(job3.snapshot.action, "reverse_import");
     assert.equal(job3.snapshot.actionOptions.includeRouting, true);
     const ans3 = path.join(tmp, "answer3.json");
-    fs.writeFileSync(ans3, JSON.stringify({ reloadRouting: true, reason: "已热刷新磁盘布线" }));
+    fs.writeFileSync(ans3, JSON.stringify({ reloadRouting: true, reason: "Hot-reloaded routing from disk" }));
     assert.equal(worker("reply", job3.id, job3.claim, "--file", ans3).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /已完成反向导入/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /completed reverse import/ }).waitFor();
 
     // 6. Reused guidance box -> Generate Virtuoso OA Layout (with Independent Review checkbox on/off)
-    await page.locator("#guidance").fill("生成 input_pair_ai 并跑 5 步签核");
+    await page.locator("#guidance").fill("Generate input_pair_ai and run the 5-step signoff");
     assert.equal(await page.locator("#independentReview").isChecked(), true);
     await page.locator("#generateOa").click();
-    await page.locator("#requestStatus").filter({ hasText: /已排队.*独立 Agent 复核/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Queued.*Independent Review/ }).waitFor();
     const job4 = worker("wait", "--seconds", "0");
     assert.equal(job4.snapshot.action, "generate_oa");
     assert.equal(job4.snapshot.actionOptions.independentReview, true);
     const ans4 = path.join(tmp, "answer4.json");
-    fs.writeFileSync(ans4, JSON.stringify({ oaResult: { verdict: "APPROVE" }, reason: "实片签核与双审均通过" }));
+    fs.writeFileSync(ans4, JSON.stringify({ oaResult: { verdict: "APPROVE" }, reason: "Layout signoff and both reviews passed" }));
     assert.equal(worker("reply", job4.id, job4.claim, "--file", ans4).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /已启用独立复核/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /finished Virtuoso layout \(Independent Review\)/ }).waitFor();
 
     // Uncheck independentReview and confirm actionOptions reflects false
     await page.locator("#independentReview").uncheck();
     await page.locator("#generateOa").click();
-    await page.locator("#requestStatus").filter({ hasText: /已排队.*生成 Virtuoso 版图/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Queued.*Generate Virtuoso Layout/ }).waitFor();
     const job5 = worker("wait", "--seconds", "0");
     assert.equal(job5.snapshot.action, "generate_oa");
     assert.equal(job5.snapshot.actionOptions.independentReview, false);
-    fs.writeFileSync(ans4, JSON.stringify({ oaResult: { verdict: "DONE" }, reason: "直接生成副本完成" }));
+    fs.writeFileSync(ans4, JSON.stringify({ oaResult: { verdict: "DONE" }, reason: "Replica generated directly" }));
     assert.equal(worker("reply", job5.id, job5.claim, "--file", ans4).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /直接生成副本完成/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Replica generated directly/ }).waitFor();
 
     // 7. Verify shared master persistence across receiver/B
     await page.goto(url + "?peer#instance=receiver/B/RD");
-    assert.match(await page.locator("#facts").innerText(), /Dummy 电阻/);
+    assert.match(await page.locator("#facts").innerText(), /Dummy resistor/);
     const pose = await page.evaluate(() => {
       const key = Object.keys(localStorage).find(k => k.startsWith("virtuoso-floorplan:layout:"));
       return JSON.parse(localStorage[key])["demo/input_pair"].RD;
@@ -167,83 +167,58 @@ async function main() {
     }, { rev: stObj.revision, h1: exp1.planHash });
     await page.goto(url + "?reexport2#instance=receiver/A");
     await page.locator("#auto").click();
-    await page.locator("#requestStatus").filter({ hasText: /已排队/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Queued/ }).waitFor();
     const job6 = worker("wait", "--seconds", "0");
     assert.equal(job6.snapshot.planHash, exp2.planHash);
     const rdAfter = job6.snapshot.blocks.find(b => b.path.endsWith("/RD"));
     assert.equal(rdAfter.x, 75);
     assert.equal(rdAfter.y, 18);
     const ans6 = path.join(tmp, "answer6.json");
-    fs.writeFileSync(ans6, JSON.stringify({ moves: [], reason: "已核验新版 planHash" }));
+    fs.writeFileSync(ans6, JSON.stringify({ moves: [], reason: "Verified new planHash" }));
     assert.equal(worker("reply", job6.id, job6.claim, "--file", ans6).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /已核验新版 planHash/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Verified new planHash/ }).waitFor();
 
-    // 9. Verify v1.4.0 bilingual Agent General Rules modal saves per-language files (agent-rules.zh.md / agent-rules.en.md)
-    //    and Reset Default does NOT overwrite files until Save is clicked.
+    // 9. Verify the Agent General Rules modal saves to agent-rules.en.md,
+    //    and Reset Default does NOT overwrite the file until Save is clicked.
+    const rulesPath = path.join(work, "agent-rules.en.md");
     await page.locator("#openRules").click();
     await page.locator("#rulesModal").waitFor({ state: "visible" });
-    const defaultZhRules = await page.locator("#rulesEditor").inputValue();
-    assert.match(defaultZhRules, /严禁.*Virtuoso OA/);
-    assert.match(defaultZhRules, /G\/D\/S\/B/);
-    assert.match(defaultZhRules, /反向导入只读/);
-    const customZhRules = defaultZhRules + "\n8. 自定义中文规则：M4 优先水平走线。";
-    await page.locator("#rulesEditor").fill(customZhRules);
+    const defaultRules = await page.locator("#rulesEditor").inputValue();
+    assert.match(defaultRules, /Layout collaboration rules/);
+    assert.match(defaultRules, /Never write or sync Virtuoso OA layout early/);
+    assert.match(defaultRules, /G\/D\/S\/B/);
+    assert.match(defaultRules, /Reverse import is read-only/);
+    const customRules = defaultRules + "\n8. Custom rule: keep M4 strictly horizontal, spacing ≥ 2 µm.";
+    await page.locator("#rulesEditor").fill(customRules);
     await page.locator("#rulesReset").click();
-    assert.equal(await page.locator("#rulesEditor").inputValue(), defaultZhRules);
-    assert.equal(fs.existsSync(path.join(work, "agent-rules.zh.md")), false);
-    await page.locator("#rulesEditor").fill(customZhRules);
+    assert.equal(await page.locator("#rulesEditor").inputValue(), defaultRules);
+    assert.equal(fs.existsSync(rulesPath), false);
+    await page.locator("#rulesEditor").fill(customRules);
     await page.locator("#rulesSave").click();
-    await page.locator("#rulesStatus").filter({ hasText: /agent-rules\.zh\.md/ }).waitFor();
+    await page.locator("#rulesStatus").filter({ hasText: /agent-rules\.en\.md/ }).waitFor();
     await page.locator("#rulesClose").click();
     await page.locator("#rulesModal").waitFor({ state: "hidden" });
-    assert.equal(fs.readFileSync(path.join(work, "agent-rules.zh.md"), "utf8"), customZhRules);
+    assert.equal(fs.readFileSync(rulesPath, "utf8"), customRules);
 
-    // 10. Verify v1.4.0 live bilingual UI toggle (中文 <-> EN) immediately switches General Rules to English
-    //     even after custom Chinese rules were saved, and persists English rules separately!
-    await page.locator("#toggleLang").click();
+    // 10. Verify the English-only UI, and that submitted actions carry the saved rules and intent.
+    assert.equal(await page.locator("#toggleLang").count(), 0);
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
     assert.equal(await page.locator("#brandText").innerText(), "Floorplan");
     assert.equal(await page.locator("#openRules").innerText(), "Agent Rules");
     assert.equal(await page.locator("#reverseImportText").innerText(), "Reverse Import");
     assert.equal(await page.locator("#generateOaText").innerText(), "Generate Virtuoso Layout");
     assert.equal(await page.locator("#schTitle").innerText(), "Schematic");
-    // Open rules modal in English mode -> MUST display English rules, NOT custom Chinese text
-    await page.locator("#openRules").click();
-    await page.locator("#rulesModal").waitFor({ state: "visible" });
-    const defaultEnRules = await page.locator("#rulesEditor").inputValue();
-    assert.match(defaultEnRules, /Layout collaboration rules/);
-    assert.match(defaultEnRules, /Never write or sync Virtuoso OA layout early/);
-    assert.match(defaultEnRules, /G\/D\/S\/B/);
-    assert.ok(!defaultEnRules.includes("自定义中文规则"), "English mode must not show custom Chinese rules");
-    const customEnRules = defaultEnRules + "\n8. Custom English rule: keep M4 strictly horizontal.";
-    await page.locator("#rulesEditor").fill(customEnRules);
-    await page.locator("#rulesSave").click();
-    await page.locator("#rulesStatus").filter({ hasText: /agent-rules\.en\.md/ }).waitFor();
-    await page.locator("#rulesClose").click();
-    await page.locator("#rulesModal").waitFor({ state: "hidden" });
-    assert.equal(fs.readFileSync(path.join(work, "agent-rules.en.md"), "utf8"), customEnRules);
-    // Submit an action in English mode -> snapshot.agentRules uses English rules & English intent!
+    assert.doesNotMatch(await page.content(), /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/, "UI must not contain Chinese text");
     await page.locator("#auto").click();
     await page.locator("#requestStatus").filter({ hasText: /Queued.*Auto Floorplan/ }).waitFor();
     const job7 = worker("wait", "--seconds", "0");
-    assert.equal(job7.snapshot.agentRulesLang, "en");
-    assert.equal(job7.snapshot.agentRules, customEnRules);
+    assert.equal(job7.snapshot.agentRules, customRules);
     assert.match(job7.snapshot.intent, /Read userGuidance and agentRules first/);
+    assert.doesNotMatch(JSON.stringify(job7.snapshot), /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/, "Snapshot must not contain Chinese text");
     const ans7 = path.join(tmp, "answer7.json");
-    fs.writeFileSync(ans7, JSON.stringify({ moves: [], reason: "Verified bilingual rules & English UI" }));
+    fs.writeFileSync(ans7, JSON.stringify({ moves: [], reason: "Verified saved rules" }));
     assert.equal(worker("reply", job7.id, job7.claim, "--file", ans7).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /Verified bilingual rules & English UI/ }).waitFor();
-    // Toggle back to Chinese -> submitting an action sends custom Chinese rules!
-    await page.locator("#toggleLang").click();
-    assert.equal(await page.locator("#brandText").innerText(), "版图绘制");
-    await page.locator("#auto").click();
-    await page.locator("#requestStatus").filter({ hasText: /已排队/ }).waitFor();
-    const job8 = worker("wait", "--seconds", "0");
-    assert.equal(job8.snapshot.agentRulesLang, "zh");
-    assert.equal(job8.snapshot.agentRules, customZhRules);
-    const ans8 = path.join(tmp, "answer8.json");
-    fs.writeFileSync(ans8, JSON.stringify({ moves: [], reason: "已核验中文规则回切" }));
-    assert.equal(worker("reply", job8.id, job8.claim, "--file", ans8).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /已核验中文规则回切/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Verified saved rules/ }).waitFor();
 
     // 11. Verify v1.4.0 Virtuoso shortcuts (Ctrl+E up a level, u undo) & overlapping-block click cycling!
     // First navigate into receiver/A and rotate RD with 'r', then undo with 'u', then return to receiver with Ctrl+E
@@ -327,7 +302,7 @@ async function main() {
     assert.ok(Math.abs(rdBoxAfterDrag.x - rdBoxBeforeLock.x) < 1 && Math.abs(rdBoxAfterDrag.y - rdBoxBeforeLock.y) < 1, "Locked block must not move on drag");
     // Submit Auto Floorplan -> verify snapshot.locked includes RD and AI attempt to move RD is HARD BLOCKED
     await page.locator("#auto").click();
-    await page.locator("#requestStatus").filter({ hasText: /已排队/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Queued/ }).waitFor();
     const jobLock = worker("wait", "--seconds", "0");
     assert.ok(Array.isArray(jobLock.snapshot.locked) && jobLock.snapshot.locked.includes("receiver/A/RD"));
     assert.equal(jobLock.snapshot.blocks.find(b => b.path === "receiver/A/RD").locked, true);
@@ -337,7 +312,7 @@ async function main() {
       reason: "Attempt moving locked RD"
     }));
     assert.equal(worker("reply", jobLock.id, jobLock.claim, "--file", ansLock).status, "ready");
-    await page.locator("#requestStatus").filter({ hasText: /已锁定|Blocked/ }).waitFor();
+    await page.locator("#requestStatus").filter({ hasText: /Blocked/ }).waitFor();
     const rdBoxAfterAi = await page.locator(rdRectSel).first().boundingBox();
     assert.ok(Math.abs(rdBoxAfterAi.x - rdBoxBeforeLock.x) < 1, "Workbench must hard-reject AI move of locked block");
 
@@ -553,7 +528,7 @@ async function main() {
 
     assert.equal(worker("release").bound, false);
     assert.deepEqual(errors, []);
-    console.log("Passed v1.4.1 full browser regression: bilingual toggle, Agent Rules modal & snapshot attachment, hard lock (L), orthogonal/diagonal ruler (K), Ctrl+drag marquee box select, Firefox svg.clientWidth=0 resilience, routing overlay, all 4 actions, planHash isolation, and release.");
+    console.log("Passed v1.4.1 full browser regression: English-only UI, Agent Rules modal & snapshot attachment, hard lock (L), orthogonal/diagonal ruler (K), Ctrl+drag marquee box select, Firefox svg.clientWidth=0 resilience, routing overlay, all 4 actions, planHash isolation, and release.");
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

@@ -67,31 +67,31 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(bound["agentName"], "Antigravity")
                 # 1. Floorplan action
                 ident = str(uuid4())
-                snap = dict(layer=top_name, design=revision, action="floorplan", actionOptions={}, userGuidance="保留差分对",
+                snap = dict(layer=top_name, design=revision, action="floorplan", actionOptions={}, userGuidance="Keep the differential pair",
                             blocks=[dict(path=top_name + "/A", x=0, y=0, w=2, h=2, orientation=0)])
                 store.submit(ident, snap)
                 job = store.claim_next()
                 self.assertEqual(job["snapshot"]["userGuidance"], snap["userGuidance"])
-                self.assertEqual(store.reply(ident, job["claim"], {"moves": [], "reason": "已复核"})["status"], "ready")
+                self.assertEqual(store.reply(ident, job["claim"], {"moves": [], "reason": "Reviewed"})["status"], "ready")
                 # 2. Routing action with inline routing
                 ident2 = str(uuid4())
                 snap2 = dict(snap, action="routing", actionOptions={"showRouting": True})
                 store.submit(ident2, snap2)
                 job2 = store.claim_next()
-                self.assertEqual(store.reply(ident2, job2["claim"], {"routing": {"guardRings": [], "wires": [], "vias": [], "ports": []}, "reason": "已布线"})["status"], "ready")
+                self.assertEqual(store.reply(ident2, job2["claim"], {"routing": {"guardRings": [], "wires": [], "vias": [], "ports": []}, "reason": "Routed"})["status"], "ready")
                 # 3. Reverse import action
                 ident3 = str(uuid4())
                 snap3 = dict(snap, action="reverse_import", actionOptions={"includeRouting": True})
                 store.submit(ident3, snap3)
                 job3 = store.claim_next()
-                self.assertEqual(store.reply(ident3, job3["claim"], {"reloadRouting": True, "reason": "已反向导入"})["status"], "ready")
+                self.assertEqual(store.reply(ident3, job3["claim"], {"reloadRouting": True, "reason": "Reverse import done"})["status"], "ready")
                 # 4. Generate OA action with independentReview option
                 ident4 = str(uuid4())
                 snap4 = dict(snap, action="generate_oa", actionOptions={"independentReview": True})
                 store.submit(ident4, snap4)
                 job4 = store.claim_next()
                 self.assertTrue(job4["snapshot"]["actionOptions"]["independentReview"])
-                self.assertEqual(store.reply(ident4, job4["claim"], {"oaResult": {"verdict": "APPROVE"}, "reason": "已双审签核"})["status"], "ready")
+                self.assertEqual(store.reply(ident4, job4["claim"], {"oaResult": {"verdict": "APPROVE"}, "reason": "Dual review signed off"})["status"], "ready")
                 store.release()
                 with self.assertRaises(ValueError):
                     store.claim_next()
@@ -750,11 +750,11 @@ class Workflow(unittest.TestCase):
         # 4. SKILL.md contains the hard rule against premature OA layout syncing, allows read-only reverse import, and requires reading snapshot.agentRules
         skill_txt = (PLUGIN / "skills/virtuoso-floorplan/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("snapshot.agentRules", skill_txt)
-        self.assertIn("严禁提前同步 Virtuoso OA", skill_txt)
-        self.assertIn("反向导入", skill_txt)
+        self.assertIn("never sync to the Virtuoso OA `layout` early", skill_txt)
+        self.assertIn("Reverse Import", skill_txt)
         self.assertIn("G/D/S/B", skill_txt)
 
-        # 5. Live HTTP test of per-language GET/POST /api/rules persisting to agent-rules.zh.md & agent-rules.en.md
+        # 5. Live HTTP test of GET/POST /api/rules persisting to agent-rules.en.md (non-ASCII text must survive the round trip)
         tmp = Path(tempfile.mkdtemp(prefix="floorplan-test-v140-"))
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         work = tmp / "work"
@@ -771,47 +771,24 @@ class Workflow(unittest.TestCase):
             self.assertIn("http://127.0.0.1:", line)
             base_url = line.split()[-1].rstrip("/")
             import urllib.request
-            for lang in ("zh", "en"):
-                with urllib.request.urlopen(f"{base_url}/api/rules?lang={lang}", timeout=5) as r:
-                    body = json.loads(r.read().decode("utf-8"))
-                    self.assertFalse(body["exists"])
-                    self.assertEqual(body["lang"], lang)
-                    self.assertEqual(body["rules"], "")
+            with urllib.request.urlopen(base_url + "/api/rules", timeout=5) as r:
+                body = json.loads(r.read().decode("utf-8"))
+                self.assertFalse(body["exists"])
+                self.assertEqual(body["rules"], "")
 
-            custom_zh = "# 中文自定义通则\n1. 仅在点击生成 Virtuoso 版图后写入 OA。\n"
-            req_zh = urllib.request.Request(
-                base_url + "/api/rules",
-                data=json.dumps({"lang": "zh", "rules": custom_zh}).encode("utf-8"),
-                headers={"Content-Type": "application/json", "X-Floorplan": "1"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req_zh, timeout=5) as r:
-                saved = json.loads(r.read().decode("utf-8"))
-                self.assertTrue(saved["ok"])
-                self.assertEqual(saved["lang"], "zh")
-                self.assertEqual(saved["filename"], "agent-rules.zh.md")
-            self.assertEqual((work / "agent-rules.zh.md").read_text(encoding="utf-8"), custom_zh)
-
-            # Saving zh rules MUST NOT pollute en rules
-            with urllib.request.urlopen(base_url + "/api/rules?lang=en", timeout=5) as r:
-                en_body = json.loads(r.read().decode("utf-8"))
-                self.assertFalse(en_body["exists"])
-                self.assertEqual(en_body["rules"], "")
-
-            custom_en = "# Custom English Rules\n1. Never touch Virtuoso OA before Generate Virtuoso Layout.\n"
+            custom_en = "# Custom English Rules\n1. Never touch Virtuoso OA before Generate Virtuoso Layout.\n2. Keep clocks ≥ 2 µm away.\n"
             req_en = urllib.request.Request(
                 base_url + "/api/rules",
-                data=json.dumps({"lang": "en", "rules": custom_en}).encode("utf-8"),
+                data=json.dumps({"rules": custom_en}).encode("utf-8"),
                 headers={"Content-Type": "application/json", "X-Floorplan": "1"},
                 method="POST",
             )
             with urllib.request.urlopen(req_en, timeout=5) as r:
                 saved_en = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(saved_en["ok"])
-                self.assertEqual(saved_en["lang"], "en")
                 self.assertEqual(saved_en["filename"], "agent-rules.en.md")
             self.assertEqual((work / "agent-rules.en.md").read_text(encoding="utf-8"), custom_en)
-            with urllib.request.urlopen(base_url + "/api/rules?lang=en", timeout=5) as r:
+            with urllib.request.urlopen(base_url + "/api/rules", timeout=5) as r:
                 en_body2 = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(en_body2["exists"])
                 self.assertEqual(en_body2["rules"], custom_en)

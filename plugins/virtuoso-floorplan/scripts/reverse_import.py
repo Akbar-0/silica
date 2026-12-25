@@ -632,7 +632,7 @@ def import_dump_to_workspace(
                         it["size"] = [uw, uh]
                         if "/" in it.get("master", "") and not it["master"].lower().startswith(("analoglib/", "basic/")):
                             it["kind"] = "analog"
-                        it["note"] = f"{it['name']} · 反向导入实测 {uw} × {uh} µm"
+                        it["note"] = f"{it['name']} · reverse-imported, measured {uw} × {uh} µm"
                         design_changed = True
             if design_changed:
                 fp_lib.save_js_object(work_dir / "dist" / "design.js", "FLOORPLAN_DATA", design)
@@ -645,9 +645,9 @@ def import_dump_to_workspace(
                 "orientations": placement["orientations"],
                 "reloadRouting": True,
                 "reason": (
-                    f"已严格只读反向导入 {cell_key}："
-                    f"1:1 还原 {placement['usedInstances']}/{placement['totalInstances']} 个真实版图器件坐标、"
-                    f"{len(rt_entry['wires'])} 条金属与 {len(rt_entry['vias'])} 个过孔。"
+                    f"Reverse-imported {cell_key} strictly read-only: "
+                    f"restored {placement['usedInstances']}/{placement['totalInstances']} real layout device positions at 1:1, "
+                    f"{len(rt_entry['wires'])} metal shapes and {len(rt_entry['vias'])} vias."
                 ),
             }
             moves_out.write_text(json.dumps(reply_payload, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -6,7 +6,6 @@ globalThis.SchematicView=function({svg,atlas,revision,onPick,onEnter,onPickMembe
   const hasOwn=(o,k)=>I?I.hasOwn(o,k):Object.prototype.hasOwnProperty.call(o,k);
   const clearNode=el=>{if(I)I.clearNode(el);else while(el.firstChild)el.removeChild(el.firstChild);};
   let current=null, drawing=null, view, down=null, lastClick=null, selectedKey=null;
-  let lastSyncArgs=null;
   let targets=[], active=[], wires=[], activeWires=[];
   function add(tag,attrs,parent=svg) {
     const node=document.createElementNS(ns,tag);
@@ -38,8 +37,7 @@ globalThis.SchematicView=function({svg,atlas,revision,onPick,onEnter,onPickMembe
   $("schPlus").onclick=()=>zoom(1.5);
   $("schMinus").onclick=()=>zoom(1/1.5);
 
-  function sync(layer,chosen,primary,trace,forceStatus=false) {
-    lastSyncArgs=[layer,chosen,primary,trace];
+  function sync(layer,chosen,primary,trace) {
     if(current!==layer) {
       current=layer;
       drawing=(atlas?.revision===revision ? atlas.cells?.[layer.master] : atlas?.cells?.[layer.master]) || null;
@@ -76,7 +74,7 @@ globalThis.SchematicView=function({svg,atlas,revision,onPick,onEnter,onPickMembe
     }
     const selected=chosen.size?[...chosen]:primary?.parent===layer?[primary]:[];
     const key=JSON.stringify([selected.map(n=>n.path),trace?.name]);
-    if(!forceStatus && key===selectedKey)return;
+    if(key===selectedKey)return;
     selectedKey=key;
     const nodes=new Set(selected);
     for(const t of active){
@@ -93,7 +91,7 @@ globalThis.SchematicView=function({svg,atlas,revision,onPick,onEnter,onPickMembe
     for(const w of activeWires)w.element.setAttribute("aria-pressed","true");
     $("schLocate").disabled=!active.length && !activeWires.length;
     const names=selected.map(n=>n.id);
-    const sep=I && I.lang()==="en"?", ":"、";
+    const sep=", ";
     $("schStatus").textContent=!drawing?tr("schMissing"):
       trace?tr("schNetStatus",{name:trace.name,n:Object.keys(trace.pins).length}):
       names.length?tr("schSelected",{n:names.length,names:names.slice(0,5).join(sep)+(names.length>5?" …":"")}):
@@ -168,8 +166,5 @@ globalThis.SchematicView=function({svg,atlas,revision,onPick,onEnter,onPickMembe
     const wire=wires.find(w=>w.element===ev.target);
     if(wire){ev.preventDefault();onTrace(wire.net);}
   });
-  function refreshLang() {
-    if(lastSyncArgs) sync(lastSyncArgs[0],lastSyncArgs[1],lastSyncArgs[2],lastSyncArgs[3],true);
-  }
-  return {sync,locate,refreshLang};
+  return {sync,locate};
 };

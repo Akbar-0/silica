@@ -74,20 +74,20 @@ globalThis.PhysicalLayout=(()=>{
       for(let copy=1;copy<=m.copies;copy++)for(let finger=1;finger<=m.fingers;finger++) {
         const name=count===1?i.name:i.name+"@"+copy+"."+finger;
         units.push({...i,name,owner:i.name,copy,finger,size:m.unitSize,
-          note:i.name+" · 第 "+copy+"/"+m.copies+" 倍，第 "+finger+"/"+m.fingers+" 指 · W/L "+m.fingerWidth+"/"+m.length+" µm"});
+          note:i.name+" · copy "+copy+"/"+m.copies+", finger "+finger+"/"+m.fingers+" · W/L "+m.fingerWidth+"/"+m.length+" µm"});
       }
       return units;
     }
     const arr=i.unitArray || i.capUnits;
     if(arr && Array.isArray(arr.specs) && arr.specs.length>1) {
       return arr.specs.map((sp,idx)=>({...i,name:i.name+"@"+(idx+1),owner:i.name,copy:idx+1,finger:1,
-        size:sp.size,note:i.name+" · 单元 "+(idx+1)+"/"+arr.specs.length+(sp.label||arr.label?" · "+(sp.label||arr.label):"")}));
+        size:sp.size,note:i.name+" · unit "+(idx+1)+"/"+arr.specs.length+(sp.label||arr.label?" · "+(sp.label||arr.label):"")}));
     }
     if(arr && arr.count>1 && Array.isArray(arr.unitSize)) {
       const units=[];
       for(let k=1;k<=arr.count;k++) {
         units.push({...i,name:i.name+"@"+k,owner:i.name,copy:k,finger:1,size:arr.unitSize,
-          note:i.name+" · 单元 "+k+"/"+arr.count+(arr.label?" · "+arr.label:"")});
+          note:i.name+" · unit "+k+"/"+arr.count+(arr.label?" · "+arr.label:"")});
       }
       return units;
     }
@@ -217,7 +217,7 @@ globalThis.PhysicalLayout=(()=>{
   }
   function matchReview(layer) {
     const confirmed=layer.def?.matchPairs || [];
-    const pairs=confirmed.map(owners=>({owners,basis:"设计配置确认的配对"}));
+    const pairs=confirmed.map(owners=>({owners,basis:"Pair confirmed in the design configuration"}));
     const sources=new Map(), seen=new Set();
     for(const n of layer.children) {
       if(!isMos(n) || seen.has(owner(n)))continue;
@@ -232,7 +232,7 @@ globalThis.PhysicalLayout=(()=>{
       if(bank.length!==2)continue;
       const [p,q]=bank;
       if((p.spec.deviceNets || p.spec.nets).G===(q.spec.deviceNets || q.spec.nets).G || (p.spec.deviceNets || p.spec.nets).D===(q.spec.deviceNets || q.spec.nets).D || confirmed.some(ids=>ids.includes(owner(p))))continue;
-      pairs.push({owners:bank.map(owner),basis:"同型等尺寸、共源共体、异栅异漏；由电路复核匹配意图"});
+      pairs.push({owners:bank.map(owner),basis:"Same type and size, shared source and body, different gates and drains; confirm matching intent against the circuit"});
     }
     return pairs.map(({owners:[a,b],basis})=>{
       const groups=[a,b].map(id=>layer.children.filter(n=>owner(n)===id));
@@ -244,7 +244,7 @@ globalThis.PhysicalLayout=(()=>{
         centroidDistance:Math.hypot(centroids[0][0]-centroids[1][0],centroids[0][1]-centroids[1][1]),
         commonOrientation:members.every(n=>n.orientation===o),
         commonChannelAxis:members.every(n=>n.orientation%2===o%2)};
-      if(groups[0].length%2)return {...result,pattern:"奇数单元，复核镜像位置及边缘环境",candidate:[]};
+      if(groups[0].length%2)return {...result,pattern:"Odd number of units; check mirrored positions and edge environment",candidate:[]};
       const poses=new Map(members.map(n=>[n.path,n.orientation]));
       const pattern=abba(groups[0].map(n=>n.path),groups[1].map(n=>n.path),...first.spec.size);
       const frame=oriented(F.bbox(pattern),o), current=F.bbox(members);

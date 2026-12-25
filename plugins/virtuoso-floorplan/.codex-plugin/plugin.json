@@ -4,7 +4,7 @@
   "description": "Standalone Virtuoso schematic-linked floorplanning workbench with built-in zero-port/zero-slot CIW mailbox link, multi-layer routing & guard-ring overlay, OA layout reverse-import, DRC pre-checking, and abutment-calibrated OA generation with dual-agent review.",
   "interface": {
     "displayName": "Virtuoso Floorplan",
-    "shortDescription": "分层原理图联动布局、布线预览、反向导入与 Virtuoso 版图双审闭环",
+    "shortDescription": "Schematic-linked floorplanning, routing preview, reverse import, and dual-reviewed Virtuoso layout generation",
     "category": "Productivity"
   }
 }

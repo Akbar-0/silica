@@ -13,7 +13,7 @@ import uuid
 from functools import lru_cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 
@@ -266,10 +266,8 @@ class Handler(SimpleHTTPRequestHandler):
         name, _, port = host.partition(":")
         return name in {"127.0.0.1", "localhost"} and (port == "" or port.isdigit())
 
-    def _rules_path(self, lang=None):
-        if lang in {"zh", "en"}:
-            return self.server.work_dir / f"agent-rules.{lang}.md"
-        return self.server.work_dir / "agent-rules.md"
+    def _rules_path(self):
+        return self.server.work_dir / "agent-rules.en.md"
 
     def do_GET(self):
         if not self.valid_host():
@@ -297,25 +295,17 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 return self.reply_json(500, {"error": str(e)})
         if path == "/api/rules":
-            qs = parse_qs(parsed.query)
-            raw_lang = (qs.get("lang") or [""])[0].strip().lower()
-            lang = raw_lang if raw_lang in {"zh", "en"} else None
-            rp = self._rules_path(lang)
-            legacy = self._rules_path(None)
-            # For zh (or unspecified), fall back to legacy agent-rules.md if agent-rules.zh.md doesn't exist yet
-            chosen = rp if rp.exists() else (legacy if (lang in {None, "zh"} and legacy.exists()) else rp)
-            if chosen.exists():
-                text = chosen.read_text(encoding="utf-8-sig")
+            rp = self._rules_path()
+            if rp.exists():
+                text = rp.read_text(encoding="utf-8-sig")
                 return self.reply_json(200, {
-                    "lang": lang or "zh",
                     "rules": text,
                     "exists": True,
-                    "filename": chosen.name,
-                    "path": str(chosen.resolve()),
-                    "updatedAt": chosen.stat().st_mtime,
+                    "filename": rp.name,
+                    "path": str(rp.resolve()),
+                    "updatedAt": rp.stat().st_mtime,
                 })
             return self.reply_json(200, {
-                "lang": lang or "zh",
                 "rules": "",
                 "exists": False,
                 "filename": rp.name,
@@ -339,15 +329,12 @@ class Handler(SimpleHTTPRequestHandler):
                 payload = json.loads(self.rfile.read(size))
                 rules = payload.get("rules")
                 require(isinstance(rules, str), "rules must be a string")
-                raw_lang = str(payload.get("lang") or "").strip().lower()
-                lang = raw_lang if raw_lang in {"zh", "en"} else None
-                rp = self._rules_path(lang)
+                rp = self._rules_path()
                 tmp = rp.with_suffix(".md.tmp")
                 tmp.write_text(rules.replace("\r\n", "\n"), encoding="utf-8", newline="\n")
                 tmp.replace(rp)
                 return self.reply_json(200, {
                     "ok": True,
-                    "lang": lang or "zh",
                     "rules": rules,
                     "exists": True,
                     "filename": rp.name,

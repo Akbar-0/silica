@@ -111,13 +111,6 @@ globalThis.FloorplanChat = function ({snapshot, applyAnswer, canApply, renderSta
     get pending() { return Boolean(pending); },
     get status() { return status; },
     get agentName() { return agentName; },
-    refreshLang() {
-      if (!statusKey) return;
-      const v = Object.assign({}, statusVars || {});
-      if (v.action) v.label = actionText(v.action, v.options);
-      status = tr(statusKey, v);
-      renderStatus();
-    },
     start() {
       refreshInfo();
       if (pending) { show(tr("chatResuming"), "chatResuming"); later(0); }

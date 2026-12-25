@@ -1,13 +1,13 @@
 /* Netlist expansion, initial geometry and rectangle operations. */
 globalThis.Floorplan = (() => {
   const kinds = {
-    analog: ["模拟核心", "#61d1bc"], digital: ["数字控制", "#88aef0"],
-    bias: ["共模偏置", "#e5bc78"], buffer: ["输出缓冲", "#d49ab7"],
-    register: ["串行配置", "#a99fe6"], standard: ["数字标准单元", "#88aef0"],
+    analog: ["Analog Core", "#61d1bc"], digital: ["Digital Control", "#88aef0"],
+    bias: ["Bias / CMFB", "#e5bc78"], buffer: ["Buffer", "#d49ab7"],
+    register: ["Register", "#a99fe6"], standard: ["Std Cell", "#88aef0"],
     nmos: ["NMOS", "#71cabc"], pmos: ["PMOS", "#c6a2da"],
-    cap: ["工艺电容", "#92bdee"], res: ["工艺电阻", "#dbb47d"],
-    idealC: ["理想电容占位", "#8eaad9"], idealR: ["理想电阻占位", "#c5ad89"],
-    unknown: ["待标定占位", "#a3aab5"], probe: ["仿真探针", "#a1adb5"], module: ["模拟模块", "#86bab0"]
+    cap: ["PDK Cap", "#92bdee"], res: ["PDK Res", "#dbb47d"],
+    idealC: ["Ideal Cap", "#8eaad9"], idealR: ["Ideal Res", "#c5ad89"],
+    unknown: ["Uncalibrated", "#a3aab5"], probe: ["Probe", "#a1adb5"], module: ["Analog Block", "#86bab0"]
   };
   const short = (s) => s.split("/").pop();
   const byName = (a,b) => a.id.localeCompare(b.id,"en",{numeric:true});

@@ -771,7 +771,7 @@
     if(hit)g.setAttribute("data-overlap","true");
     if(linked)g.setAttribute("data-connected","true");
     if(locked)g.setAttribute("data-locked","true");
-    el("title",{},g,n.id+" · "+F.short(n.master)+" · "+dims(n.w,n.h)+(locked?" · LOCKED":"")+(role?" · "+roleText(role):"")+(hit?" · 与同层实例重叠":""));
+    el("title",{},g,n.id+" · "+F.short(n.master)+" · "+dims(n.w,n.h)+(locked?" · LOCKED":"")+(role?" · "+roleText(role):"")+(hit?" · Overlaps an instance in this layer":""));
     el("rect",{x,y,width:w,height:h,fill:"#1c303b"},g);
     el("rect",{x,y,width:w,height:h,fill:color,"fill-opacity":hit ? 0.34 : active ? 0.31 : 0.18,
       stroke:active && !hit?"#74fff2":locked && !hit?"#f5b942":color,"stroke-width":hit?2.5:locked||active||linked?2:1,
@@ -847,11 +847,11 @@
     let ancestor=current.parent;
     while(ancestor && !report(ancestor).pairs.length)ancestor=ancestor.parent;
     const examples=pairs.slice(0,3).map(p=>p.a.slice(current.path.length+1)+" ↔ "+p.b.slice(current.path.length+1));
-    const sep=I && I.lang()==="en"?", ":"、";
+    const sep=", ";
     $("alert").textContent=[
       pairs.length?tr("overlapPairsText",{n:pairs.length,examples:examples.join(sep),more:pairs.length>examples.length?tr("overlapMore"):""}):"",
       ancestor?tr("ancestorOverlap",{path:ancestor.path}):""
-    ].filter(Boolean).join(" ｜ ");
+    ].filter(Boolean).join(" | ");
     const routedCount=Object.keys(routingPlan?.masters||{}).length;
     $("hint").textContent=message || (
       rulerMode ? tr("hintRulerMode") :
@@ -1237,51 +1237,44 @@
     $("requestStatus").textContent=chat.status;
     $("cancelReq").hidden=!chat.pending;
   }
-  // ---- Editable Bilingual Agent General Rules (per-language: agent-rules.zh.md / agent-rules.en.md) ----
-  const customRulesByLang={zh:null,en:null};
-  const rulesFromWorkspaceByLang={zh:false,en:false};
-  const rulesFileByLang={zh:"agent-rules.zh.md",en:"agent-rules.en.md"};
-  const curLang=()=>I?I.lang():"zh";
-  const rulesStorageKey=code=>(I?I.RULES_KEY:"virtuoso-floorplan:agent-rules")+":"+data.revision+":"+code;
-  for(const code of ["zh","en"]) {
-    try {
-      const localSaved=localStorage.getItem(rulesStorageKey(code));
-      if(localSaved && localSaved.trim())customRulesByLang[code]=localSaved;
-    } catch {}
+  // ---- Editable Agent General Rules (saved to agent-rules.en.md in the workspace) ----
+  let customRules=null;
+  let rulesFromWorkspace=false;
+  let rulesFile="agent-rules.en.md";
+  const rulesStorageKey=(I?I.RULES_KEY:"virtuoso-floorplan:agent-rules")+":"+data.revision+":en";
+  try {
+    const localSaved=localStorage.getItem(rulesStorageKey);
+    if(localSaved && localSaved.trim())customRules=localSaved;
+  } catch {}
+  function activeAgentRules() {
+    if(customRules!==null && customRules.trim())return customRules;
+    return I ? I.defaultRules() : "";
   }
-  function activeAgentRules(code) {
-    const lc=code || curLang();
-    if(customRulesByLang[lc]!==null && customRulesByLang[lc].trim())return customRulesByLang[lc];
-    return I ? I.defaultRules(lc) : "";
-  }
-  async function loadRulesFromServer(code) {
+  async function loadRulesFromServer() {
     if(I && !I.isLocalHost())return;
-    const lc=code || curLang();
     try {
       const fetcher=I?I.fetchWithTimeout:(u,o)=>fetch(u,o);
-      const res=await fetcher("/api/rules?lang="+encodeURIComponent(lc),{cache:"no-store"},6000);
+      const res=await fetcher("/api/rules",{cache:"no-store"},6000);
       if(!res.ok)return;
       const body=await res.json();
-      if(body && body.filename)rulesFileByLang[lc]=body.filename;
+      if(body && body.filename)rulesFile=body.filename;
       if(body && body.exists && typeof body.rules==="string") {
-        customRulesByLang[lc]=body.rules;
-        rulesFromWorkspaceByLang[lc]=true;
-        try { localStorage.setItem(rulesStorageKey(lc),body.rules); } catch {}
+        customRules=body.rules;
+        rulesFromWorkspace=true;
+        try { localStorage.setItem(rulesStorageKey,body.rules); } catch {}
       } else {
-        rulesFromWorkspaceByLang[lc]=false;
+        rulesFromWorkspace=false;
       }
     } catch {}
   }
   function updateRulesSourceLabel() {
-    const lc=curLang();
-    if($("rulesSource"))$("rulesSource").textContent=rulesFromWorkspaceByLang[lc]
-      ? tr("rulesSourceWorkspace",{file:rulesFileByLang[lc]})
+    if($("rulesSource"))$("rulesSource").textContent=rulesFromWorkspace
+      ? tr("rulesSourceWorkspace",{file:rulesFile})
       : tr("rulesSourceDefault");
   }
   async function openRulesModal() {
-    const lc=curLang();
-    await loadRulesFromServer(lc);
-    $("rulesEditor").value=activeAgentRules(lc);
+    await loadRulesFromServer();
+    $("rulesEditor").value=activeAgentRules();
     $("rulesStatus").textContent="";
     updateRulesSourceLabel();
     $("rulesModal").hidden=false;
@@ -1293,25 +1286,24 @@
     $("rulesModal").hidden=true;
   }
   async function saveAgentRules() {
-    const lc=curLang();
     const text=$("rulesEditor").value;
-    customRulesByLang[lc]=text;
-    try { localStorage.setItem(rulesStorageKey(lc),text); } catch {}
+    customRules=text;
+    try { localStorage.setItem(rulesStorageKey,text); } catch {}
     if(!I || I.isLocalHost()) {
       try {
         const fetcher=I?I.fetchWithTimeout:(u,o)=>fetch(u,o);
         const res=await fetcher("/api/rules",{
           method:"POST",
           headers:{"Content-Type":"application/json","X-Floorplan":"1"},
-          body:JSON.stringify({lang:lc,rules:text}),
+          body:JSON.stringify({rules:text}),
           cache:"no-store"
         },6000);
         if(res.ok) {
           const body=await res.json().catch(()=>({}));
-          rulesFromWorkspaceByLang[lc]=true;
-          if(body.filename)rulesFileByLang[lc]=body.filename;
+          rulesFromWorkspace=true;
+          if(body.filename)rulesFile=body.filename;
           updateRulesSourceLabel();
-          $("rulesStatus").textContent=tr("rulesSavedWorkspace",{file:rulesFileByLang[lc]});
+          $("rulesStatus").textContent=tr("rulesSavedWorkspace",{file:rulesFile});
           return;
         }
         const errBody=await res.json().catch(()=>({}));
@@ -1326,7 +1318,7 @@
   if($("rulesCloseTop"))$("rulesCloseTop").onclick=closeRulesModal;
   if($("rulesSave"))$("rulesSave").onclick=saveAgentRules;
   if($("rulesReset"))$("rulesReset").onclick=()=>{
-    $("rulesEditor").value=I?I.defaultRules(curLang()):"";
+    $("rulesEditor").value=I?I.defaultRules():"";
     $("rulesStatus").textContent=tr("rulesResetDone");
   };
   if($("rulesModal"))$("rulesModal").addEventListener("click",ev=>{
@@ -1366,12 +1358,12 @@
         layer:current.path,master:current.master,units:"µm",
         masterInstances:model.uses(current),
         bounds:bounds(),selected:[...chosen].map(n=>n.path),locked:lockedPathsIn(current),blocks,
-        userGuidance:guidance.value,agentRules:activeAgentRules(),agentRulesLang:curLang(),dummyDevices,
+        userGuidance:guidance.value,agentRules:activeAgentRules(),dummyDevices,
         hasRouting:Boolean(rt),routingSummary:rt?.summary || null,
         planEdition:editionTag,planHash:planHashTag || null,review:PlacementReview.inspect(blocks,physicalPlan?.notes?.[current.master] ?? review.notes[current.master],dummyDevices),
         overlaps:[...nodes].map(n=>n.path),overlapPairs:pairs,
         matchGroups:P.matchReview(current),collisionLeaves:collisionGeometry(current),
-        intent:PlacementReview.getIntent?PlacementReview.getIntent(curLang()):PlacementReview.intent
+        intent:PlacementReview.intent
       };
     },
     canApply:()=>!drag,
@@ -1402,7 +1394,7 @@
         }
         const blocked=edits.filter(([n,x,y,o])=>isLocked(n) && (Math.abs(n.x-x)>1e-3 || Math.abs(n.y-y)>1e-3 || n.orientation!==o)).map(([n])=>n);
         if(blocked.length) {
-          const sep=I && I.lang()==="en"?", ":"、";
+          const sep=", ";
           return tr("ansLockedKeep",{names:blocked.map(b=>b.id).join(sep)});
         }
         const before=positionState();
@@ -1461,7 +1453,6 @@
     setTxt("brandText","brand");
     setTxt("toggleTree","toggleTree");
     setTxt("openRules","agentRulesBtn"); setAttr("openRules","title","agentRulesTitle");
-    setTxt("toggleLang","langBtn"); setAttr("toggleLang","title","langTitle");
     $("saved").textContent=tr(savedStateKey);
     setTxt("sideTitle","sideTitle");
     $("masters").textContent=tr("mastersCount",{n:Object.keys(data.cells).length});
@@ -1517,29 +1508,8 @@
     for(const line of mLines) method.append(html("p","",line.replace("{top}",data.top)));
   }
 
-  if($("toggleLang"))$("toggleLang").onclick=()=>{
-    if(!I)return;
-    I.setLang(I.lang()==="en"?"zh":"en");
-  };
-  if(I) I.onChange(()=>{
-    applyStaticI18n();
-    loadRulesFromServer(curLang()).then(()=>{
-      updateRulesSourceLabel();
-      if($("rulesModal") && !$("rulesModal").hidden) {
-        $("rulesEditor").value=activeAgentRules(curLang());
-        $("rulesStatus").textContent="";
-        $("rulesEditor").scrollTop=0;
-      }
-    });
-    if(activeArrayPicker) renderArrayModal();
-    schematic.refreshLang();
-    chat.refreshLang();
-    render();
-  });
-
   applyStaticI18n();
-  loadRulesFromServer("zh");
-  loadRulesFromServer("en");
+  loadRulesFromServer();
   const path=new URLSearchParams(location.hash.slice(1)).get("instance") || "";
   const entry=all.get(path);
   if(entry) {

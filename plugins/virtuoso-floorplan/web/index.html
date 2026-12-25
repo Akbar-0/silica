@@ -1,49 +1,49 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Virtuoso Floorplan</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span id="brandText">版图绘制</span></div><div class="project" id="project"></div><button id="toggleTree" aria-expanded="true">层次树</button><div class="header-right"><button id="openRules" class="hdr-btn" type="button" title="查看 / 编辑 Agent 一般性工作规则">Agent 规则</button><button id="toggleLang" class="hdr-btn" type="button" title="Switch UI to English">EN</button><span id="saved">本机草图</span></div></header>
-<main><aside><div class="sidehead"><strong id="sideTitle">实例层次</strong><span id="masters"></span></div>
-<label class="search"><span aria-hidden="true">⌕</span><input id="find" type="search" placeholder="搜索实例或模块" aria-label="搜索实例或模块"></label>
-<nav id="tree" aria-label="设计层次"></nav><div class="sidefoot"><span class="keyline"></span><span id="sourceDate"></span></div></aside>
+<header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span id="brandText">Floorplan</span></div><div class="project" id="project"></div><button id="toggleTree" aria-expanded="true">Hierarchy</button><div class="header-right"><button id="openRules" class="hdr-btn" type="button" title="View or edit general rules sent to the AI Agent">Agent Rules</button><span id="saved">Local Draft</span></div></header>
+<main><aside><div class="sidehead"><strong id="sideTitle">Hierarchy</strong><span id="masters"></span></div>
+<label class="search"><span aria-hidden="true">⌕</span><input id="find" type="search" placeholder="Search instances or modules" aria-label="Search instances or modules"></label>
+<nav id="tree" aria-label="Design Hierarchy"></nav><div class="sidefoot"><span class="keyline"></span><span id="sourceDate"></span></div></aside>
 <section class="editor"><div class="pagehead"><div><div class="path" id="crumb"></div><h1>Virtuoso Floorplan</h1></div>
-<div class="plan-actions"><label class="guidance-box" for="guidance"><span id="guidanceLabel">本轮建议 / 要求</span> <small id="guidanceSub">选填 · 复用于右侧全部协作按钮</small>
-<textarea id="guidance" rows="2" placeholder="例如：保留差分对交叉排列并把 dummy 放两端；或：M2/M3 对称布线并加双重护环；或：反向导入已有版图"></textarea></label>
+<div class="plan-actions"><label class="guidance-box" for="guidance"><span id="guidanceLabel">Guidance / Requirements</span> <small id="guidanceSub">Optional · Shared across all action buttons</small>
+<textarea id="guidance" rows="2" placeholder="e.g., Keep differential pair interdigitated with flanking dummies; or M2/M3 symmetric routing with dual guard rings; or reverse-import existing layout"></textarea></label>
 <div class="action-grid">
 <div class="action-cell"><button id="auto" class="primary" data-action="floorplan"><span aria-hidden="true">▦</span> <span id="autoText">Auto Floorplan</span></button></div>
 <div class="action-cell"><button id="autoRoute" class="action-btn route-btn" data-action="routing"><span aria-hidden="true">⎇</span> <span id="autoRouteText">Auto Routing</span></button></div>
-<div class="action-cell"><button id="reverseImport" class="action-btn" data-action="reverse_import"><span aria-hidden="true">⤓</span> <span id="reverseImportText">反向导入版图</span></button>
-<label class="opt-toggle" id="reverseOptWrap" title="反向导入已有 OA 版图时同时提取 Guard Ring、金属连线与过孔"><input id="reverseIncludeRouting" type="checkbox" checked> <span id="reverseOptText">含护环与金属连线</span></label></div>
-<div class="action-cell"><button id="generateOa" class="action-btn oa-btn" data-action="generate_oa"><span aria-hidden="true">◈</span> <span id="generateOaText">生成 Virtuoso 版图</span></button>
-<label class="opt-toggle" id="reviewOptWrap" title="勾选后，生成前后触发独立 Agent 复核网页版图与实际 OA/GDS 版图"><input id="independentReview" type="checkbox" checked> <span id="reviewOptText">独立 Agent 复核网页与实版</span></label></div>
+<div class="action-cell"><button id="reverseImport" class="action-btn" data-action="reverse_import"><span aria-hidden="true">⤓</span> <span id="reverseImportText">Reverse Import</span></button>
+<label class="opt-toggle" id="reverseOptWrap" title="Also extract Guard Rings, metal wires, and vias when reverse-importing an existing OA layout"><input id="reverseIncludeRouting" type="checkbox" checked> <span id="reverseOptText">Include guard rings &amp; routing</span></label></div>
+<div class="action-cell"><button id="generateOa" class="action-btn oa-btn" data-action="generate_oa"><span aria-hidden="true">◈</span> <span id="generateOaText">Generate Virtuoso Layout</span></button>
+<label class="opt-toggle" id="reviewOptWrap" title="Invoke a separate reviewer agent before OA generation (web audit) and after OA/Calibre signoff"><input id="independentReview" type="checkbox" checked> <span id="reviewOptText">Independent dual-agent review</span></label></div>
 </div></div></div>
-<div class="request" id="requestPanel" hidden><span id="requestStatus" role="status" aria-live="polite"></span><button id="cancelReq" hidden>取消请求</button></div>
-<div class="metrics"><div><small id="metricLayerLbl">当前层次</small><b id="cellName"></b></div><div><small id="sizeLabel">规划外框</small><b id="size"></b></div><div><small id="metricAreaLbl">面积</small><b id="area"></b></div><div><small id="metricCountLbl">当前层布局块</small><b id="count"></b></div></div>
-<div class="drawings"><div class="desk"><div class="deskhead"><strong id="drawingTitle">布局画布</strong><div class="tools"><button id="toggleRouting" aria-pressed="false" title="显示或隐藏当前层金属连线、过孔与 Guard Ring">显示连线</button><button id="toggleRuler" aria-pressed="false" title="K · 标尺测距（自动吸附模块/走线边缘，Alt 自由选点）">标尺</button><button id="clearRulers" title="Shift+K · 清除当前层全部标尺" hidden>清标尺</button><span></span><button id="rotate" title="R · 顺时针 90°">旋转</button><button id="flipX" title="Shift+R · 左右镜像">左右镜像</button><button id="flipY" title="Ctrl+R · 上下镜像">上下镜像</button><button id="toggleLock" aria-pressed="false" title="L · 锁定或解锁所选模块（禁止移动与 AI 重排）" disabled>锁定</button><span></span><button id="undo" title="U · 撤销上次排布" disabled>撤销</button><span></span><button id="layoutLocate" title="放大所选布局块">定位选区</button><button id="minus" aria-label="缩小">−</button><button id="fit">适配</button><button id="plus" aria-label="放大">+</button></div></div>
-<div class="plot" id="plot"><svg id="svg" tabindex="0" aria-label="交互式布局画布"></svg><strong id="overlapWarning" role="status" hidden>当前层有晶体管或标单重叠！</strong><div id="routingLegend" hidden></div><div id="ruler"></div></div>
+<div class="request" id="requestPanel" hidden><span id="requestStatus" role="status" aria-live="polite"></span><button id="cancelReq" hidden>Cancel Request</button></div>
+<div class="metrics"><div><small id="metricLayerLbl">Current Layer</small><b id="cellName"></b></div><div><small id="sizeLabel">Floorplan Box</small><b id="size"></b></div><div><small id="metricAreaLbl">Area</small><b id="area"></b></div><div><small id="metricCountLbl">Blocks</small><b id="count"></b></div></div>
+<div class="drawings"><div class="desk"><div class="deskhead"><strong id="drawingTitle">Layout Canvas</strong><div class="tools"><button id="toggleRouting" aria-pressed="false" title="Show or hide metal routing, vias, and Guard Rings">Show Routing</button><button id="toggleRuler" aria-pressed="false" title="K · Interactive ruler (orthogonal by default; auto-snaps to block &amp; wire edges; hold Shift for diagonal, Alt to disable snap, Shift+K to clear)">Ruler</button><button id="clearRulers" title="Shift+K · Clear all rulers in current layer" hidden>Clear</button><span></span><button id="rotate" title="R · Rotate 90° CW">Rotate</button><button id="flipX" title="Shift+R · Mirror Horizontal">Flip H</button><button id="flipY" title="Ctrl+R · Mirror Vertical">Flip V</button><button id="toggleLock" aria-pressed="false" title="L · Lock or unlock selected blocks (blocks manual edits &amp; AI floorplan moves)" disabled>Lock</button><span></span><button id="undo" title="U · Undo last placement edit" disabled>Undo</button><span></span><button id="layoutLocate" title="Zoom to selected blocks">Locate</button><button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">+</button></div></div>
+<div class="plot" id="plot"><svg id="svg" tabindex="0" aria-label="Interactive Layout Canvas"></svg><strong id="overlapWarning" role="status" hidden>Physical overlap detected in current layer!</strong><div id="routingLegend" hidden></div><div id="ruler"></div></div>
 <div class="deskfoot"><span id="hint"></span><b id="alert"></b></div></div>
-<div class="desk schematic"><div class="deskhead"><strong id="schTitle">电路原理图</strong>
-<div class="tools"><button id="schLocate" disabled>定位选区</button><span></span><button id="schMinus" aria-label="缩小原理图">−</button><button id="schFit" aria-label="适配原理图">适配</button><button id="schPlus" aria-label="放大原理图">+</button></div></div>
-<div class="plot"><svg id="schSvg" tabindex="0" aria-label="当前层原理图"></svg></div>
+<div class="desk schematic"><div class="deskhead"><strong id="schTitle">Schematic</strong>
+<div class="tools"><button id="schLocate" disabled>Locate</button><span></span><button id="schMinus" aria-label="Zoom out schematic">−</button><button id="schFit" aria-label="Fit schematic">Fit</button><button id="schPlus" aria-label="Zoom in schematic">+</button></div></div>
+<div class="plot"><svg id="schSvg" tabindex="0" aria-label="Current Layer Schematic"></svg></div>
 <div class="deskfoot"><span id="schStatus"></span></div></div></div>
-<div class="detail"><div><small id="inspectType">实例检查</small><h2 id="inspectName"></h2><span id="inspectLib"></span></div><div class="facts" id="facts"></div><button id="enter" hidden>进入层次</button></div>
-<details class="method"><summary id="methodSummary">尺寸估算与数据来源</summary><div id="methodText"></div></details>
+<div class="detail"><div><small id="inspectType">Instance Inspector</small><h2 id="inspectName"></h2><span id="inspectLib"></span></div><div class="facts" id="facts"></div><button id="enter" hidden>Enter Cell</button></div>
+<details class="method"><summary id="methodSummary">Sizing &amp; Data Sources</summary><div id="methodText"></div></details>
 </section></main>
 
 <div id="rulesModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle" hidden>
   <div class="modal-card">
     <div class="modal-head">
-      <div><h2 id="rulesModalTitle">Agent 一般性工作规则</h2><small id="rulesSource"></small></div>
-      <button id="rulesCloseTop" class="modal-x" type="button" aria-label="关闭">×</button>
+      <div><h2 id="rulesModalTitle">Agent General Working Rules</h2><small id="rulesSource"></small></div>
+      <button id="rulesCloseTop" class="modal-x" type="button" aria-label="Close">×</button>
     </div>
     <p id="rulesModalDesc" class="modal-desc"></p>
     <textarea id="rulesEditor" rows="13" spellcheck="false"></textarea>
     <div class="modal-foot">
       <span id="rulesStatus" class="modal-status" role="status" aria-live="polite"></span>
       <div class="modal-actions">
-        <button id="rulesReset" type="button" class="modal-btn">恢复默认</button>
-        <button id="rulesClose" type="button" class="modal-btn">关闭</button>
-        <button id="rulesSave" type="button" class="modal-btn primary">保存规则</button>
+        <button id="rulesReset" type="button" class="modal-btn">Reset Default</button>
+        <button id="rulesClose" type="button" class="modal-btn">Close</button>
+        <button id="rulesSave" type="button" class="modal-btn primary">Save Rules</button>
       </div>
     </div>
   </div>
@@ -52,14 +52,14 @@
 <div id="arrayModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="arrayModalTitle" hidden>
   <div class="modal-card modal-card-narrow">
     <div class="modal-head">
-      <div><h2 id="arrayModalTitle">选择阵列成员进入</h2><small id="arrayModalMeta"></small></div>
-      <button id="arrayCloseTop" class="modal-x" type="button" aria-label="关闭">×</button>
+      <div><h2 id="arrayModalTitle">Choose Array Member</h2><small id="arrayModalMeta"></small></div>
+      <button id="arrayCloseTop" class="modal-x" type="button" aria-label="Close">×</button>
     </div>
     <p id="arrayModalDesc" class="modal-desc"></p>
     <div id="arrayMemberList" class="array-list"></div>
     <div class="modal-foot">
       <div class="modal-actions">
-        <button id="arrayClose" type="button" class="modal-btn">关闭</button>
+        <button id="arrayClose" type="button" class="modal-btn">Close</button>
       </div>
     </div>
   </div>

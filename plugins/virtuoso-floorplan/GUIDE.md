@@ -1,91 +1,91 @@
-# 连接、工艺与全流程手册（v1.4.1）
+# Connection, PDK & Workflow Guide (v1.4.1)
 
-> 想看面向工程师的端到端操作步骤与对话框话术模板（含内置零依赖 `fp_link` 接入、开局建受控副本、提前指定 DRC/LVS rulefile、四大网页按钮与独立 Agent 双审闭环），请先阅读 [完整用户操作手册](../../docs/USER_MANUAL.md)。
+> For end-to-end steps and chat prompt templates written for engineers (built-in zero-dependency `fp_link` setup, creating a controlled replica at the start, specifying DRC/LVS rulefiles early, the four web buttons, and the closed-loop independent dual-agent review), read the full [User Manual](../../docs/USER_MANUAL.md) first.
 
-以下命令在 `plugins/virtuoso-floorplan` 目录执行。Python 3.10+ 运行内置 CIW 邮箱通道、采集、建模、队列与反向导入；Node.js 18+ 运行无头量化引擎、初排检查与递归跨层次 DRC 预检；PNG 渲染器额外使用可选依赖 `matplotlib`。
+Run the commands below from the `plugins/virtuoso-floorplan` directory. Python 3.10+ runs the built-in CIW mailbox link, capture, modeling, queue and reverse import. Node.js 18+ runs the headless quantization engine, initial-placement checks and recursive cross-hierarchy DRC pre-check. The PNG renderer additionally uses the optional dependency `matplotlib`.
 
-## 1. 内置零端口 / 零槽位 CIW 通道（`fp_link`）与原理图采集
+## 1. Built-in zero-port / zero-slot CIW link (`fp_link`) and schematic capture
 
-本插件内置零依赖邮箱通道 [fp_link.py](scripts/fp_link.py)（基于公开 Cadence SKILL API `ipcGetPid` / `ipcBeginProcess` / `errsetstring` 与 POSIX `/bin/sh`，权限 `0700`，**无需第三方桥接、无需 TCP 端口、在 LSF/Slurm 集群占 0 个额外计算槽位**）：
+This plugin includes the zero-dependency mailbox link [fp_link.py](scripts/fp_link.py). It is based on the public Cadence SKILL APIs `ipcGetPid` / `ipcBeginProcess` / `errsetstring` and POSIX `/bin/sh`, with permissions `0700`. It **needs no third-party bridge and no TCP port, and uses 0 extra compute slots on an LSF/Slurm cluster**:
 
 ```sh
-# 1) 生成并上传 fp_link.il 到服务器私有目录（也可用 --mount 或 --out）
+# 1) Generate fp_link.il and upload it to a private server directory (--mount or --out also work)
 python scripts/floorplan.py link-init --remote-dir /home/me/.fp_link --ssh eda-login
-#    在专用 Virtuoso CIW 粘贴并运行：load("/home/me/.fp_link/fp_link.il")
+#    Paste and run in the dedicated Virtuoso CIW: load("/home/me/.fp_link/fp_link.il")
 
-# 2) 核验实时 PID 握手
+# 2) Verify the live PID handshake
 python scripts/floorplan.py link-status --mailbox /home/me/.fp_link --pid 12345 --ssh eda-login
 
-# 3) 执行任意经 PID 核验的 SKILL（如补 dummy、写 OA、回读 bBox）
+# 3) Run any PID-verified SKILL (e.g. add dummies, write OA, read back bBox)
 python scripts/floorplan.py eval-skill --mailbox /home/me/.fp_link --pid 12345 --ssh eda-login --code 'list(ipcGetPid() getWorkingDir())'
 ```
 
-选定原件 `lib/top` 时推荐直接使用 `--create-replica`（先在同库安全克隆 `<top>_<agent>`，原件严格只读不动），后续加 dummy、改原理图与落 OA 均在同一副本内完成：
+After choosing the original `lib/top`, using `--create-replica` directly is recommended. It first safely clones `<top>_<agent>` in the same library and keeps the original strictly read-only. Later dummy additions, schematic edits and OA write-back all happen in that same replica:
 
 ```sh
 python scripts/floorplan.py capture --mailbox /home/me/.fp_link --pid 12345 --lib mylib --top my_top --create-replica --agent-tag codex --profile my-pdk.json --remote-dir /project/me/exports --ssh eda-login --work workspaces/my_top
 ```
 
-也可单独用 `prepare-replica` 先创建副本（支持 `--out replica.il` 离线模式）：
+You can also create the replica on its own first with `prepare-replica` (supports the offline mode `--out replica.il`):
 
 ```sh
 python scripts/floorplan.py prepare-replica --mailbox /home/me/.fp_link --pid 12345 --ssh eda-login --lib mylib --top my_top --agent-tag codex
 ```
 
-- 服务器目录已挂载到本机时，用 `--mount /mnt/project/me/exports` 与 `--mailbox-mount /mnt/home/me/.fp_link` 替代 `--ssh`（无需 SSH）。
-- 如需复用已有的 `virtuoso-bridge-lite` 或自有集群适配器，可用 `--connection lab` 或 `--adapter module:factory` 替代 `--mailbox`。
-- 只有 CIW 时，用 `export-script` 生成只读 SKILL，在 CIW 执行 `load(...)` 后将两份 TSV 传给 `import`：
+- If the server directory is already mounted locally, use `--mount /mnt/project/me/exports` and `--mailbox-mount /mnt/home/me/.fp_link` instead of `--ssh` (no SSH needed).
+- To reuse an existing `virtuoso-bridge-lite` or your own cluster adapter, use `--connection lab` or `--adapter module:factory` instead of `--mailbox`.
+- If you only have the CIW, generate read-only SKILL with `export-script`, run `load(...)` in the CIW, then pass the two TSV files to `import`:
 
 ```sh
 python scripts/floorplan.py export-script --lib mylib --top my_top --remote-dir /project/me/exports --out export.il
 python scripts/floorplan.py import --lib mylib --top my_top --hierarchy hierarchy.tsv --graphics schematic.tsv --work workspaces/my_top
 ```
 
-## 2. 工艺配置（`profile.json`）
+## 2. Process configuration (`profile.json`)
 
-参考 [示例配置](examples/demo/profile.json)：
-- `standard_libraries`：硬标准单元库，外框取 `layout` 的 `prBoundary` 或 `bBox`。
-- `primitive_libraries` / `devices`：映射工艺原语类型（`nmos`、`pmos`、`res`、`cap`、`idealR`、`idealC`、`probe`、`unknown`）、端子别名（`pins`）及 CDF 参数名（`parameters`、`variables`、`length_scale_um`、`unit_size_um`、`size_um`）。
-- **多单元无源阵列拆分**：在无源器件规则上设置 `"split_units": true`，当 `m > 1`（或并联电阻段数 `> 1`）时自动生成 `unitArray`，在网页中按单元独立排布并支持贴边吸附。
-- **实测节距与电阻边沿校准**：在器件规则中可选配 `"abut_pitch_um"`（同型 MOS 共扩散贴合节距）、`"res_margin_um": [长度外延, 宽度外延]` 与 `"seg_sp_um"`（原生电阻段距），供 `build_model.py` 与 `oa_workflow.py` 精确贴合。
-- **提前绑定签核规则与金属规则**：在 `profile.json` 中配置 `"signoff"`（`drc_rules`、`antenna_rules`、`lvs_rules`、`pex_rules`、`gds_map`、`max_threads`）及 `"metal_rules"`，导入时自动写入工作区 `dist/signoff-config.json`，`audit-routing` 与 `oa-blueprint` 自动读取。
-- `match_pairs`：已确认的差分/匹配实例对，用于自动生成 ABBA / BAAB 共质心初排与重心审计。
+See the [example configuration](examples/demo/profile.json):
+- `standard_libraries`: hard standard-cell libraries; the bounding box comes from `prBoundary` or `bBox` of the `layout`.
+- `primitive_libraries` / `devices`: map process primitive types (`nmos`, `pmos`, `res`, `cap`, `idealR`, `idealC`, `probe`, `unknown`), terminal aliases (`pins`) and CDF parameter names (`parameters`, `variables`, `length_scale_um`, `unit_size_um`, `size_um`).
+- **Splitting multi-unit passive arrays**: set `"split_units": true` on a passive device rule. When `m > 1` (or the number of parallel resistor segments is `> 1`), a `unitArray` is generated automatically, and the units can be placed independently in the web page with edge snapping.
+- **Measured pitch and resistor edge calibration**: device rules can optionally include `"abut_pitch_um"` (shared-diffusion abutment pitch for MOS devices of the same type), `"res_margin_um": [length extension, width extension]` and `"seg_sp_um"` (native resistor segment spacing). `build_model.py` and `oa_workflow.py` use these for accurate abutment.
+- **Binding signoff and metal rules early**: configure `"signoff"` (`drc_rules`, `antenna_rules`, `lvs_rules`, `pex_rules`, `gds_map`, `max_threads`) and `"metal_rules"` in `profile.json`. They are written to the workspace's `dist/signoff-config.json` automatically on import and read automatically by `audit-routing` and `oa-blueprint`.
+- `match_pairs`: confirmed differential/matched instance pairs, used to generate the initial ABBA / BAAB common-centroid placement and the centroid audit automatically.
 
-## 3. 无头布局引擎、PNG 渲染与递归布线预检
+## 3. Headless layout engine, PNG rendering and recursive routing pre-check
 
 ```sh
-# 1) 导出基准状态 & 查看全层次或单模块量化指标（外框、AR、HPWL、重心、重叠）
+# 1) Export the baseline state & view metrics for the full hierarchy or one module (box, AR, HPWL, centroid, overlaps)
 node scripts/engine.js workspaces/my_top dump-baseline state.json
 node scripts/engine.js workspaces/my_top report state.json --all
 node scripts/engine.js workspaces/my_top report state.json mylib/my_block
 
-# 2) 全层次 0 重叠门禁导出 physical-plan.js
+# 2) Export physical-plan.js, gated on 0 overlaps across the full hierarchy
 node scripts/engine.js workspaces/my_top export state.json workspaces/my_top/dist/physical-plan.js notes.json v1
 
-# 3) 递归跨层次布线 & DRC 预检（支持自定义工艺规则 JSON）
+# 3) Recursive cross-hierarchy routing & DRC pre-check (supports a custom process rules JSON)
 python scripts/floorplan.py audit-routing --work workspaces/my_top --rules my-metal-rules.json
 
-# 4) 无头输出高分辨率 PNG（可选 --routing 叠加护环与金属走线）
+# 4) Headless high-resolution PNG output (optional --routing overlays guard rings and metal routing)
 python scripts/floorplan.py render --work workspaces/my_top --master mylib/my_block --out preview.png --routing
 ```
 
-## 4. 已有版图只读反向导入（Reverse Import）
+## 4. Read-only reverse import of an existing layout (Reverse Import)
 
-对于已有成熟版图的复用模块，可只读导出 OA `layout` 并自动转换成工作台布线叠加层（支持矩形、路径、过孔、标签及正交多边形水平扫描线精确拆矩形）：
+For reused modules that already have a mature layout, you can export the OA `layout` read-only and convert it automatically into a workbench routing overlay. Rectangles, paths, vias, labels and orthogonal polygons (split exactly into rectangles with a horizontal scanline) are supported:
 
 ```sh
-# 生成只读 SKILL 脚本（dbOpenCellViewByType ... "r"）
+# Generate the read-only SKILL script (dbOpenCellViewByType ... "r")
 python scripts/floorplan.py export-layout-script --lib mylib --cell my_ip --remote-out /project/me/my_ip.dump --out dump_ip.il
 
-# 将导出的文本转入工作区 dist/routing-plan.js
+# Convert the exported text into dist/routing-plan.js in the workspace
 python scripts/floorplan.py reverse-import --work workspaces/my_top --dump my_ip.dump --master mylib/my_ip --layer-map layer_map.json
 ```
 
-也可直接在网页中点击 **反向导入版图**（勾选「含护环与金属连线」），由当前绑定的 AI 助手自动完成采集、导入并热刷新画布。
+You can also click **Reverse Import** in the web page (with **Include guard rings & routing** checked). The currently bound AI agent then captures, imports and hot-reloads the canvas automatically.
 
-## 5. 多 AI 助手协作队列与四项动作开关
+## 5. Multi-agent collaboration queue and the four action buttons
 
-启动本地工作台并绑定当前聊天：
+Start the local workbench and bind the current chat:
 
 ```sh
 python scripts/bridge.py --work workspaces/my_top serve --open
@@ -93,31 +93,31 @@ python scripts/bridge.py --work workspaces/my_top --chat-id my-session --agent-n
 python scripts/bridge.py --work workspaces/my_top --chat-id my-session wait --seconds 45
 ```
 
-若环境中已存在 `FLOORPLAN_CHAT_ID`、`CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID` 或 `CLAUDE_SESSION_ID`，可省略 `--chat-id`。
+If `FLOORPLAN_CHAT_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` or `CLAUDE_SESSION_ID` already exists in the environment, you can omit `--chat-id`.
 
-网页顶部的「本轮建议 / 要求」输入框同时服务于四个按钮，提交快照中的 `action` 与 `actionOptions` 如下：
+The **Guidance / Requirements** box at the top of the web page serves all four buttons. The submitted snapshot contains `action` and `actionOptions` as follows:
 
-| 按钮 | `action` | `actionOptions` | 典型回复字段 |
+| Button | `action` | `actionOptions` | Typical reply fields |
 |---|---|---|---|
 | **Auto Floorplan** | `floorplan` | `{}` | `moves`, `orientations`, `reason` |
-| **Auto Routing** | `routing` | `{showRouting}` | `routing`（内联）或 `reloadRouting: true`, `reason` |
-| **反向导入版图** | `reverse_import` | `{includeRouting}` | `reloadRouting: true`（或内联 `routing`）, `moves`（可选）, `reason` |
-| **生成 Virtuoso 版图** | `generate_oa` | `{independentReview}` | `oaResult`, `reason` |
+| **Auto Routing** | `routing` | `{showRouting}` | `routing` (inline) or `reloadRouting: true`, `reason` |
+| **Reverse Import** | `reverse_import` | `{includeRouting}` | `reloadRouting: true` (or inline `routing`), `moves` (optional), `reason` |
+| **Generate Virtuoso Layout** | `generate_oa` | `{independentReview}` | `oaResult`, `reason` |
 
-## 6. Virtuoso OA 生成、原生节距校准、Calibre 签核与独立双审闭环
+## 6. Virtuoso OA generation, native pitch calibration, Calibre signoff and closed-loop independent dual-agent review
 
-通过 `oa-blueprint` 命令可将**浏览器实时快照**（`--snapshot`，优先级高于磁盘静态文件，确保用户在网页里的最新手摆与 `Auto Floorplan` 坐标 100% 不丢失）转换为 OA 坐标蓝图（Y 向上），自动识别紧贴 MOS 行与电阻/Dummy 叠层并计算 `oaAlignedCenter`（按原件原生 `w + segSp` 对齐），同时携带预填的 DRC/LVS/Antenna/PEX rulefile 清单：
+The `oa-blueprint` command converts the **live browser snapshot** into an OA coordinate blueprint (Y up). The snapshot (`--snapshot`) takes priority over static files on disk, so the user's latest manual placement and the `Auto Floorplan` coordinates in the web page are never lost. The command automatically recognizes tightly abutted MOS rows and resistor/dummy stacks, computes `oaAlignedCenter` (aligned to the original's native `w + segSp`), and carries the prefilled DRC/LVS/Antenna/PEX rulefile list:
 
 ```sh
 python scripts/floorplan.py oa-blueprint --work workspaces/my_top --master mylib/my_block_codex --snapshot request_snapshot.json --out oa_blueprint.json --agent-tag codex
 
-# 生成通用 Calibre SVRF 模板与 POSIX 批处理脚本（自动校验 threads <= max_threads）
+# Generate generic Calibre SVRF templates and a POSIX batch script (checks threads <= max_threads automatically)
 python scripts/floorplan.py signoff-prep --work workspaces/my_top --cell my_block_codex --gds /project/me/my_block_codex.gds --cdl /project/me/my_block_codex.cdl --out-dir signoff_run --stages drc,antenna,lvs --threads 2 --scheduler bsub --remote-dir /project/me/signoff_run
 
-# 自动解析 Calibre DRC / Antenna / LVS / ERC / PEX 报告为结构化 JSON（--strict 在未全过时返回非 0）
+# Parse Calibre DRC / Antenna / LVS / ERC / PEX reports into structured JSON (--strict returns non-zero unless everything passes)
 python scripts/floorplan.py signoff-parse --dir signoff_run --out signoff_report.json
 ```
 
-当网页中勾选 **「独立 Agent 复核网页与实版」**（`independentReview: true`）时，建议严格执行两轮独立复核：
-- **Round-1（写 OA 前）**：由独立 Agent 复核网页 Floorplan 对称性、重心、Guard Ring、金属宽度/间距及 `check_routing.js` 零违例后再落片；
-- **Round-2（写 OA 后）**：由独立 Agent 核对真实 OA/GDS 与网页蓝图的一致性、Calibre Main DRC / Antenna DRC / LVS / 显式电源 ERC / xRC PEX 报告及 `0 .cdslck`、原件零改动状态。
+When **Independent dual-agent review** is checked in the web page (`independentReview: true`), strictly performing two independent review rounds is recommended:
+- **Round-1 (before writing OA)**: an independent agent reviews the web floorplan's symmetry, centroids, Guard Rings and metal width/spacing, and confirms zero violations from `check_routing.js`, before the layout is written.
+- **Round-2 (after writing OA)**: an independent agent checks that the real OA/GDS matches the web blueprint, reviews the Calibre Main DRC / Antenna DRC / LVS / explicit-supply ERC / xRC PEX reports, and confirms `0 .cdslck` and that the originals are unchanged.
