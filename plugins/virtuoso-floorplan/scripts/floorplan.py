@@ -24,6 +24,7 @@ import extract
 import fp_link
 import oa_workflow
 import pcell_calibrate
+import pvs_signoff
 import render_layout
 import reverse_import
 import schematic_export
@@ -507,7 +508,35 @@ def main():
     sr.add_argument("--out", type=Path)
     sr.add_argument("--strict", action="store_true")
 
+    pp = sub.add_parser("pvs-prep", help="prepare a Cadence PVS DRC/LVS run from a working run's control files")
+    for name in ("lib", "cell", "old-cell", "run-dir", "cds-dir", "setup", "drc-rules", "lvs-rules", "layer-map", "tech-lib"):
+        pp.add_argument("--" + name, required=True)
+    pp.add_argument("--out-dir", type=Path, help="where to write the files (default: --run-dir)")
+    for name in ("drc-control", "lvs-control", "si-env"):
+        pp.add_argument("--" + name, required=True, type=Path)
+    pp.add_argument("--old-dir", action="append", default=[], help="run folder of the old run, repeatable")
+    pp.add_argument("--power", action="append", default=[], help="supply net, repeatable; without it ERC skips checks")
+    pp.add_argument("--ground", action="append", default=[], help="ground net, repeatable")
+
+    pr = sub.add_parser("pvs-parse", help="summarize PVS DRC and LVS reports as JSON")
+    pr.add_argument("--drc", type=Path, help="DRC summary (.sum)")
+    pr.add_argument("--lvs", type=Path, help="LVS comparison report (.rep.cls)")
+    pr.add_argument("--ignore", action="append", default=[], help="reminder rule that is not an error, repeatable")
+    pr.add_argument("--strict", action="store_true")
+
     args = parser.parse_args()
+    if args.mode == "pvs-prep":
+        print(json.dumps(pvs_signoff.prepare(
+            args.lib, args.cell, args.old_cell, args.out_dir or args.run_dir, args.run_dir, args.cds_dir, args.setup,
+            args.drc_rules, args.lvs_rules, args.drc_control, args.lvs_control, args.si_env, args.layer_map,
+            args.tech_lib, args.old_dir, args.power, args.ground), indent=2))
+        return
+    if args.mode == "pvs-parse":
+        res = pvs_signoff.parse(args.drc, args.lvs, args.ignore)
+        print(json.dumps(res, indent=2))
+        if args.strict and not res["overallPass"]:
+            sys.exit(1)
+        return
     if args.mode == "demo":
         demo_dir = PLUGIN / "examples/demo"
         rt_json = demo_dir / "routing-plan.json"

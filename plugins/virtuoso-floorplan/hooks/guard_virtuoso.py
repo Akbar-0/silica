@@ -12,7 +12,7 @@ import sys
 
 MAX_SCRIPT = 300000
 SCRIPTS_DIR = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-READERS = {"grep", "egrep", "rg", "cat", "head", "tail", "less", "wc", "ls"}
+READERS = {"grep", "egrep", "rg", "cat", "head", "tail", "less", "wc", "ls", "sort", "uniq", "cut", "echo", "stat", "cd"}
 
 
 def _has(text, option):
@@ -69,11 +69,34 @@ def _tokens(command):
         return command.split()
 
 
+def _only_reads(command):
+    """True when every part of a pipeline or list is a plain reader and nothing is written."""
+    command = re.sub(r"(?<![\w&])[12]?>{1,2}\s*/dev/null|2>&1", " ", command)
+    if re.search(r"`|\$\(|[<>]\(", command):
+        return False
+    try:
+        lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    first = True
+    for token in tokens:
+        if token and all(c in "();<>|&" for c in token):
+            if token not in ("|", "||", "&&", ";"):
+                return False
+            first = True
+        elif first:
+            if os.path.basename(token) not in READERS:
+                return False
+            first = False
+    return True
+
+
 def check_command(command, cwd):
-    tokens = _tokens(command)
-    first = os.path.basename(tokens[0]) if tokens else ""
-    if first in READERS and not re.search(r"[;&|`>\n]|\$\(", command):
+    if _only_reads(command):
         return None
+    tokens = _tokens(command)
     reason = find_write(command)
     if reason:
         return reason

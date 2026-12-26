@@ -52,6 +52,8 @@ def collect_unique_pcells(design: dict, profile: dict | None = None) -> list[dic
                 params.setdefault("wf", w_s)
                 params.setdefault("l", l_s)
                 params.setdefault("fingers", "1")
+                # Some PDKs drive the layout multiplier from another parameter (such as simM); setting only m is ignored.
+                params.setdefault(m.get("multParam") or "m", "1")
                 params.setdefault("m", "1")
                 seen.setdefault(sig, {"sig": sig, "kind": kind, "lib": lib, "cell": cell_name, "params": params})
             elif kind == "res" and it.get("resGeom"):

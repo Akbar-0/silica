@@ -10,6 +10,7 @@ import json
 import re
 from pathlib import Path
 
+import build_model
 import fp_lib
 
 SIGN_OFF_STEPS = [
@@ -446,6 +447,13 @@ def export_oa_blueprint(
             "oaCenter": [round(0.5 * (oa_bb[0] + oa_bb[2]), 4), round(0.5 * (oa_bb[1] + oa_bb[3]), 4)],
             "nets": b["nets"],
         }
+        mos = it_spec.get("mos")
+        if mos and is_leaf:
+            # Every block is one unit finger, so the PCell must be placed with one finger and multiplier 1.
+            blk_entry["pcellParams"] = {
+                "w": build_model._fmt_um(mos["fingerWidth"]), "l": build_model._fmt_um(mos["length"]),
+                "fingers": "1", mos.get("multParam") or "m": "1",
+            }
         if cal:
             cal_blocks += 1
             if is_leaf:

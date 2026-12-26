@@ -71,6 +71,7 @@ def leaf(i, rule, cal_variants=None):
     if kind not in {"pmos","nmos","res","cap","idealC","idealR","probe","unknown"}:
         raise ValueError("Unsupported device kind "+kind)
     try:
+        mult_param=next((k for k in ("simM","multi","m") if p.get(k) and not p[k].startswith("iPar(")),"m")
         m=value(p,"simM","multi","m",default=1)
         if not 1<=m<=4096 or int(m)!=m:raise ValueError("invalid multiplier")
         m=int(m)
@@ -91,7 +92,7 @@ def leaf(i, rule, cal_variants=None):
             else:
                 unit=rule.get("unit_size_um",[length+.96,width+.8])
                 note=f"Finger W/L {width:g}/{length:g} µm · {nf} fingers × m={m} · estimated box"
-            i["mos"]=dict(fingers=nf,copies=m,length=length,fingerWidth=width,unitSize=unit)
+            i["mos"]=dict(fingers=nf,copies=m,length=length,fingerWidth=width,unitSize=unit,multParam=mult_param)
             w,h=tile(unit[0]*nf,unit[1],m)
         elif "size_um" in rule:
             scale=rule.get("length_scale_um",1e6)

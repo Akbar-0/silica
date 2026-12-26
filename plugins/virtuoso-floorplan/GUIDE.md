@@ -78,6 +78,17 @@ The audit also compares guard rings across the hierarchy:
 | `guard_ring_overlap` | advisory | Rings on the same net overlap; check whether the PDK allows it |
 | `guard_ring_device` | advisory | A ring touches a device box in its own cell, which can include well or implant |
 
+Four more checks run only when `metal_rules` supplies them. Anything left out is listed in `notChecked`:
+
+| Key | Example | Check |
+|---|---|---|
+| `grid` | `0.005` | Every edge and cut is on the manufacturing grid (violation) |
+| `minArea` | `{"M1": 0.05}` | Each connected metal patch is large enough; advisory where it touches a device |
+| `minJog` | `{"M1": 0.1}` | No two short edges meet at a corner (advisory) |
+| `gateContacts` | `true` | Every routed MOS gate has an `M1_PO` contact nearby on its net (advisory) |
+
+The numbers above are made up. Keep real process values out of public repositories.
+
 Ring spacing and well rules are not checked. Unconnected supply names such as `VSS` are treated as one net across the hierarchy.
 
 ## 4. Read-only reverse import of an existing layout (Reverse Import)
@@ -128,6 +139,22 @@ python scripts/floorplan.py signoff-prep --work workspaces/my_top --cell my_bloc
 # Parse Calibre DRC / Antenna / LVS / ERC / PEX reports into structured JSON (--strict returns non-zero unless everything passes)
 python scripts/floorplan.py signoff-parse --dir signoff_run --out signoff_report.json
 ```
+
+### Cadence PVS
+
+`pvs-prep` copies the control files and `si.env` of a run that already works at your site and changes the cell name and paths. It writes one script with `export`, `drc` and `lvs` stages:
+
+```sh
+python scripts/floorplan.py pvs-prep --lib mylib --cell my_block_claude --old-cell old_block --run-dir /work/pvs/my_block \
+  --cds-dir /work --setup /work/cshrc --tech-lib myTech --layer-map /pdk/tech.layermap \
+  --drc-rules /pdk/PVS/drc.pvl --lvs-rules /pdk/PVS/lvs.pvl \
+  --drc-control /work/drc_old/pvsdrcctl --lvs-control /work/lvs_old/pvslvsctl --si-env /work/lvs_old/si.env \
+  --old-dir /work/drc_old --old-dir /work/lvs_old --power VDD --ground VSS
+csh -f /work/pvs/my_block/run_pvs.csh all
+python scripts/floorplan.py pvs-parse --drc my_block_claude.drc.sum --lvs my_block_claude.lvs.rep.cls --ignore DRM.R.1
+```
+
+Check `pathsStillOutsideRunDir` in the output before running. A report that `pvs-parse` does not recognize is never counted as a pass.
 
 When **Independent dual-agent review** is checked in the web page (`independentReview: true`), strictly performing two independent review rounds is recommended:
 - **Round-1 (before writing OA)**: an independent agent reviews the web floorplan's symmetry, centroids, Guard Rings and metal width/spacing, and confirms zero violations from `check_routing.js`, before the layout is written.

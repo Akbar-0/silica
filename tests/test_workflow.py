@@ -734,6 +734,9 @@ class Workflow(unittest.TestCase):
             "python3 -c 'import fp_link'",
             "ssh eda 'python3 floorplan.py eval-skill --pid 1 --code x'",
             "bash run.sh",
+            "cat run.sh | sh",
+            "grep eval-skill x > /h/.fp_link/fp_ciw_1/a.req",
+            "ls $(python3 floorplan.py eval-skill --pid 1)",
             "echo x > /home/me/.fp_link/fp_ciw_12/req",
             "grep x y; " + fp + " eval-skill --pid 1 --code x",
         ):
@@ -741,6 +744,7 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(ask(cmd), "ask")
                 self.assertEqual(ask(cmd, mode="bypassPermissions"), "deny")
         for cmd in (
+            'grep -n "procedure\\|load(" /h/.fp_link/fp_link.il | head -30', "cat a.py | grep eval-skill 2>/dev/null; ls",
             "ls -la", "bash safe.sh", "grep -rn eval-skill docs", "git status",
             fp + " demo --work workspaces/demo", fp + " audit-routing --work w",
             fp + " capture --lib l --top t --pid 1 --work w --remote-dir /x --ssh h",
@@ -790,6 +794,86 @@ class Workflow(unittest.TestCase):
             old_rings(pair, top)
             top["net"] = "VDD"
         self.assertGreater(audit(other_net)["counts"]["guardRingShort"], 0)
+
+    def test_process_checks_and_multiplier(self):
+        import fp_lib, build_model, oa_workflow, pcell_calibrate
+        floorplan.publish(self.work, self.demo / "hierarchy.tsv", self.demo / "graphics.tsv", "demo", "receiver", self.profile, routing_seed=self.demo_routing)
+        rules = self.root / "rules.json"
+        rt_path = self.work / "dist/routing-plan.js"
+
+        def audit(extra, wires=(), vias=()):
+            rules.write_text(json.dumps({"metal_rules": extra}), encoding="utf-8")
+            rt = {"masters": {"demo/input_pair": {"wires": list(wires), "vias": list(vias), "guardRings": [], "ports": []}}}
+            fp_lib.save_js_object(rt_path, "ROUTING_PLAN", rt)
+            p = subprocess.run(["node", str(PLUGIN / "scripts/check_routing.js"), str(self.work), "--rules", str(rules), "--master", "demo/input_pair"], capture_output=True, text=True)
+            return json.loads(p.stdout)
+
+        far = [["M1", "X", 50, 50, 50, 50, 0.2]]
+        self.assertEqual(audit({}, far)["notChecked"], ["grid", "minArea", "minJog", "gateContacts"])
+        full = {"grid": 0.005, "minArea": {"M1": 0.05}, "minJog": {"M1": 0.1}, "gateContacts": True}
+        self.assertEqual(audit(full, far)["notChecked"], [])
+        self.assertEqual(audit(full, far)["counts"]["minArea"], 1)
+        self.assertEqual(audit(full, [["M1", "X", 50, 50, 50.1, 50, 0.2]])["counts"]["minArea"], 0)
+        # Two overlapping boxes count once: 0.2 x 0.24 is still too small, although the boxes add up to more.
+        self.assertEqual(audit(full, [["M1", "X", 50, 50, 50, 50, 0.2], ["M1", "X", 50.04, 50, 50.04, 50, 0.2]])["counts"]["minArea"], 1)
+        self.assertEqual(audit(full, [["M1", "X", 50, 50, 51, 50, 0.2]])["counts"]["offGrid"], 0)
+        self.assertEqual(audit(full, [["M1", "X", 50.002, 50, 51, 50, 0.2]])["counts"]["offGrid"], 1)
+        self.assertEqual(audit(full, [["M1", "X", 50, 50, 51, 50, 0.2]])["advisoryCounts"]["smallJog"], 0)
+        jog = audit(full, [["M1", "X", 50, 50, 51, 50, 0.2], ["M1", "X", 50.05, 50.05, 50.95, 50.05, 0.2]])
+        self.assertEqual(jog["advisoryCounts"]["smallJog"], 2)
+        bare = audit(full, far)
+        self.assertGreaterEqual(bare["advisoryCounts"]["gateContactMissing"], 2)
+        qa = next(b for b in oa_workflow.export_oa_blueprint(self.work, "demo/input_pair", self.root / "bp.json")["blocks"] if b["owner"] == "QA")
+        x = (qa["webBbox"][0] + qa["webBbox"][2]) / 2
+        hit = audit(full, far, [["M1_PO", "P", x, qa["webBbox"][1], 0.1]])
+        self.assertEqual(hit["gateContacts"], 1)
+        self.assertNotIn("QA", [a["device"] for a in hit["advisories"] if a["type"] == "gate_contact_missing"])
+
+        self.assertEqual(qa["pcellParams"]["fingers"], "1")
+        item = {"master": "pdk/nch", "params": {"w": "1u", "l": "120n", "fingers": "1", "simM": "6", "m": "6"}, "nets": {"D": "d", "G": "g", "S": "s", "B": "b"}}
+        build_model.leaf(item, {"kind": "nmos"})
+        self.assertEqual((item["mos"]["copies"], item["mos"]["multParam"]), (6, "simM"))
+        item["kind"] = "nmos"
+        variant = pcell_calibrate.collect_unique_pcells({"cells": {"c": {"items": [item]}}})[0]
+        self.assertEqual((variant["params"]["simM"], variant["params"]["m"]), ("1", "1"))
+
+    def test_pvs_prepare_and_parse(self):
+        import pvs_signoff
+        old = self.root / "old"; old.mkdir()
+        (old / "drc").write_text('layout_path "/w/drc_old/Amp.gds";\nreport "/w/drc_old/Amp.sum";\nkeep "Amp2";\nother "/w/drc_older/x";\n', encoding="utf-8")
+        (old / "lvs").write_text('schematic_path "/w/lvs_old/Amp.cdl" cdl;\n', encoding="utf-8")
+        (old / "si.env").write_text('simLibName = "Lab"\nsimCellName = "Amp"\nsimViewName = "schematic"\nincFILE = ""\n', encoding="utf-8")
+        args = dict(lib="junk", cell="Inv_claude", old_cell="Amp", out_dir=self.root / "run", run_dir="/w/pvs/inv", cds_dir="/w", setup="/w/cshrc",
+                    drc_rules="/pdk/drc.pvl", lvs_rules="/pdk/lvs.pvl", drc_control=old / "drc", lvs_control=old / "lvs", si_env=old / "si.env",
+                    layer_map="/pdk/map", tech_lib="tech", old_dirs=["/w/drc_old", "/w/lvs_old"], power=["P"], ground=["G"])
+        info = pvs_signoff.prepare(**args)
+        drc = (self.root / "run/pvsdrcctl").read_text()
+        self.assertIn('"/w/pvs/inv/Inv_claude.gds"', drc)
+        self.assertIn('"Amp2"', drc)
+        self.assertEqual(info["pathsStillOutsideRunDir"], ["/w/drc_older/x"])
+        lvs = (self.root / "run/pvslvsctl").read_text()
+        self.assertIn("lvs_power_name P;", lvs)
+        self.assertIn("lvs_ground_name G;", lvs)
+        self.assertIn('simLibName = "junk"', (self.root / "run/si.env").read_text())
+        self.assertEqual((self.root / "run/control").read_text(), "")
+        script = (self.root / "run/run_pvs.csh").read_text()
+        self.assertIn("$PVS_HOME/bin/pvs -drc", script)
+        with self.assertRaises(ValueError):
+            pvs_signoff.prepare(**args)
+        with self.assertRaises(ValueError):
+            pvs_signoff.prepare(**{**args, "out_dir": self.root / "r2", "cell": "a;rm"})
+
+        d, l = self.root / "d.sum", self.root / "l.cls"
+        d.write_text("RULECHECK M1.S.1 ........ Total Result      0 (     0)\nRULECHECK DRM.R.1 ....... Total Result      1 (     1)\n", encoding="utf-8")
+        l.write_text("# Run Result : MATCH\n", encoding="utf-8")
+        self.assertFalse(pvs_signoff.parse(d, l)["overallPass"])
+        self.assertTrue(pvs_signoff.parse(d, l, ["DRM.R.1"])["overallPass"])
+        l.write_text("# Run Result : MISMATCH\n", encoding="utf-8")
+        self.assertFalse(pvs_signoff.parse(d, l, ["DRM.R.1"])["overallPass"])
+        d.write_text("something else", encoding="utf-8")
+        bad = pvs_signoff.parse(d, None)
+        self.assertTrue(bad["unrecognized"])
+        self.assertFalse(bad["overallPass"])
 
     def test_agent_host_detection_prefers_claude_code(self):
         sys.path.insert(0, str(PLUGIN / "scripts"))

@@ -32,6 +32,11 @@ function loadRules(rulesPath, workDist) {
     viaSize: { ...DEFAULT_RULES.viaSize, ...(user.viaSize || {}) },
     viaSpacing: { ...DEFAULT_RULES.viaSpacing, ...(user.viaSpacing || {}) },
     viaEnclosure: { ...DEFAULT_RULES.viaEnclosure, ...(user.viaEnclosure || {}) },
+    // Optional: these run only when the process profile supplies them.
+    grid: user.grid || null,
+    minArea: user.minArea || null,
+    minJog: user.minJog || null,
+    gateContacts: Boolean(user.gateContacts),
     tolerance: user.tolerance ?? DEFAULT_RULES.tolerance
   };
 }
@@ -96,7 +101,63 @@ function deepestOverlap(as, bs, tol) {
   return best;
 }
 
-function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix, outMetals, outVias, outRings, outDevices) {
+// A contact between M1 and the gate poly, listed in `vias` like any other cut.
+const GATE_CONTACT = /^(?:M1_PO|PO_M1|CO_PO|POCO)$/i;
+
+function touching(a, b, tol) {
+  return Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > -tol && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > -tol;
+}
+
+function clusterRects(items, tol) {
+  const left = items.slice(), out = [];
+  while (left.length) {
+    const group = [left.pop()];
+    for (let i = 0; i < group.length; i++) {
+      for (let j = left.length - 1; j >= 0; j--) {
+        if (touching(group[i].rect, left[j].rect, tol)) group.push(...left.splice(j, 1));
+      }
+    }
+    out.push(group);
+  }
+  return out;
+}
+
+// Area and boundary corners of a union of rectangles, by coordinate compression.
+function unionShape(rects) {
+  const key = v => Math.round(v * 1e5) / 1e5;
+  const xs = [...new Set(rects.flatMap(r => [key(r[0]), key(r[2])]))].sort((a, b) => a - b);
+  const ys = [...new Set(rects.flatMap(r => [key(r[1]), key(r[3])]))].sort((a, b) => a - b);
+  const filled = (i, j) => i >= 0 && j >= 0 && i < xs.length - 1 && j < ys.length - 1 &&
+    rects.some(r => key(r[0]) <= xs[i] && key(r[2]) >= xs[i + 1] && key(r[1]) <= ys[j] && key(r[3]) >= ys[j + 1]);
+  let area = 0;
+  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+    if (filled(i, j)) area += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]);
+  }
+  const edges = [];
+  const run = (outer, inner, side, make) => {
+    for (let a = 0; a < outer.length; a++) {
+      let start = null, last = 0;
+      for (let b = 0; b <= inner.length - 1; b++) {
+        const s = b < inner.length - 1 ? side(a, b) : 0;
+        if (s !== last) {
+          if (last) edges.push(make(outer[a], inner[start], inner[b]));
+          start = b; last = s;
+        }
+      }
+    }
+  };
+  run(ys, xs, (j, i) => (filled(i, j) ? 1 : 0) - (filled(i, j - 1) ? 1 : 0), (y, x0, x1) => ({ ends: [[x0, y], [x1, y]], len: x1 - x0 }));
+  run(xs, ys, (i, j) => (filled(i, j) ? 1 : 0) - (filled(i - 1, j) ? 1 : 0), (x, y0, y1) => ({ ends: [[x, y0], [x, y1]], len: y1 - y0 }));
+  const corners = new Map();
+  for (const e of edges) for (const p of e.ends) {
+    const k = p.join(",");
+    if (!corners.has(k)) corners.set(k, { p, lens: [] });
+    corners.get(k).lens.push(e.len);
+  }
+  return { area, corners: [...corners.values()] };
+}
+
+function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix, outMetals, outVias, outRings, outDevices, outContacts) {
   const rt = routingPlan?.masters?.[node.master];
   if (rt) {
     for (const seg of rt.wires || []) {
@@ -119,7 +180,7 @@ function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix
     for (const v of rt.vias || []) {
       const [vtype, localNet, vx, vy, vszRaw] = v;
       const [px, py] = transformPoint(vx, vy, outerO);
-      outVias.push({
+      (GATE_CONTACT.test(String(vtype)) ? outContacts : outVias).push({
         vtype,
         net: resolveNet(localNet, netMap, prefix),
         x: px + tx,
@@ -145,6 +206,7 @@ function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix
       outDevices.push({
         id: prefix ? `${prefix}/${child.id}` : child.id,
         source: prefix || node.id,
+        gate: rt && /^[np]mos$/.test(child.kind || "") ? resolveNet((child.spec?.deviceNets || {}).G, netMap, prefix) : null,
         rect: transformRect(child.x, child.y, child.x + child.w, child.y + child.h, tx, ty, outerO)
       });
     }
@@ -161,7 +223,7 @@ function flattenRouting(model, routingPlan, node, tx, ty, outerO, netMap, prefix
       childNetMap[pin] = resolveNet(parentLocalNet, netMap, prefix);
     }
     const childPrefix = prefix ? `${prefix}/${child.id}` : child.id;
-    flattenRouting(model, routingPlan, child, tx + dx, ty + dy, childO, childNetMap, childPrefix, outMetals, outVias, outRings, outDevices);
+    flattenRouting(model, routingPlan, child, tx + dx, ty + dy, childO, childNetMap, childPrefix, outMetals, outVias, outRings, outDevices, outContacts);
   }
 }
 
@@ -186,7 +248,8 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
   const vias = [];
   const rings = [];
   const devices = [];
-  flattenRouting(model, routingPlan, rootNode, 0, 0, 0, null, "", metals, vias, rings, devices);
+  const contacts = [];
+  flattenRouting(model, routingPlan, rootNode, 0, 0, 0, null, "", metals, vias, rings, devices, contacts);
 
   // Inject calibrated device-internal metal plate blockages (e.g. MIM capacitor M5 bottom / M6 top plates)
   const calFile = path.join(dist, "pcell-calibration.json");
@@ -230,11 +293,11 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
   const advisories = [];
   const counts = {
     width: 0, short: 0, spacing: 0, viaSpacing: 0, viaEnclosure: 0,
-    crossHierarchyShort: 0, devicePlateShort: 0, openNet: 0, floatingDrop: 0, guardRingShort: 0, guardRingBlock: 0, importedInternal: 0
+    crossHierarchyShort: 0, devicePlateShort: 0, openNet: 0, floatingDrop: 0, guardRingShort: 0, guardRingBlock: 0, offGrid: 0, minArea: 0, importedInternal: 0
   };
   const advisoryCounts = {
     viaEnclosureMargin: 0, viaOrientation: 0, transitionAlignment: 0, lCornerStub: 0, underfilledViaOverlap: 0,
-    guardRingOverlap: 0, guardRingDevice: 0
+    guardRingOverlap: 0, guardRingDevice: 0, smallJog: 0, minAreaAtDevice: 0, gateContactMissing: 0
   };
 
   // 1. Minimum metal width
@@ -350,6 +413,60 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
       }
     }
   }
+
+  // 3c. Checks that run only when the process profile supplies their rule
+  const notChecked = [];
+  const report = (list, item) => { if (list.length < 100) list.push(item); };
+  if (rules.grid) {
+    const off = v => Math.abs(v / rules.grid - Math.round(v / rules.grid)) * rules.grid > 1e-5;
+    const check = (kind, net, box) => {
+      if (!box.some(off)) return;
+      counts.offGrid++;
+      report(violations, { type: "off_grid", shape: kind, net, box: box.map(v => Math.round(v * 1e5) / 1e5) });
+    };
+    for (const m of metals) if (m.role !== "device_plate") check(m.layer, m.net, m.rect);
+    for (const v of [...vias, ...contacts]) {
+      const h = (v.size ?? rules.viaSize[v.vtype] ?? 0) / 2;
+      check(v.vtype, v.net, [v.x - h, v.y - h, v.x + h, v.y + h]);
+    }
+    for (const r of rings) for (const b of r.bars) check("guard_ring", r.net, b);
+  } else notChecked.push("grid");
+  if (!rules.minArea) notChecked.push("minArea");
+  if (!rules.minJog) notChecked.push("minJog");
+  if (rules.minArea || rules.minJog) {
+    const groups = new Map();
+    for (const m of metals) {
+      if (m.role === "device_plate") continue;
+      const k = JSON.stringify([m.layer, m.net]);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(m);
+    }
+    for (const list of groups.values()) for (const group of clusterRects(list, tol)) {
+      const { layer, net } = group[0], shape = unionShape(group.map(m => m.rect));
+      const minA = rules.minArea?.[layer], jog = typeof rules.minJog === "number" ? rules.minJog : rules.minJog?.[layer];
+      if (minA && shape.area + 1e-6 < minA) {
+        // The PCell's own metal may add area here, so only a patch clear of every device is a certain error.
+        const near = devices.some(d => group.some(m => touching(m.rect, d.rect, tol)));
+        if (near) advisoryCounts.minAreaAtDevice++; else counts.minArea++;
+        report(near ? advisories : violations, { type: near ? "min_area_at_device" : "min_area", layer, net, area: Math.round(shape.area * 1e5) / 1e5, minArea: minA, box: group[0].rect.map(r3) });
+      }
+      if (jog) for (const c of shape.corners) {
+        if (c.lens.length === 2 && c.lens.every(l => l + tol < jog)) {
+          advisoryCounts.smallJog++;
+          report(advisories, { type: "small_jog", layer, net, at: c.p.map(r3), edges: c.lens.map(r3) });
+        }
+      }
+    }
+  }
+  if (rules.gateContacts) {
+    for (const d of devices) {
+      if (!d.gate) continue;
+      const reach = [d.rect[0] - 0.6, d.rect[1] - 0.6, d.rect[2] + 0.6, d.rect[3] + 0.6];
+      if (contacts.some(c => c.net === d.gate && touching([c.x, c.y, c.x, c.y], reach, tol))) continue;
+      advisoryCounts.gateContactMissing++;
+      report(advisories, { type: "gate_contact_missing", device: d.id, net: d.gate });
+    }
+  } else notChecked.push("gateContacts");
 
   // 4. Top-level net connectivity (open islands & floating wire drops)
   const topRt = routingPlan?.masters?.[rootNode.master];
@@ -689,8 +806,8 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
   const routedMasters = Object.keys(routingPlan.masters || {}).length;
   const routedMetals = Math.max(0, metals.length - devicePlateCount);
   const emptyRouting = routedMasters === 0 || (routedMetals === 0 && vias.length === 0);
-  const totalViolations = counts.width + counts.short + counts.spacing + counts.viaSpacing + counts.viaEnclosure + counts.openNet + counts.floatingDrop + counts.guardRingShort + counts.guardRingBlock;
-  const totalAdvisories = advisoryCounts.viaEnclosureMargin + advisoryCounts.viaOrientation + advisoryCounts.transitionAlignment + advisoryCounts.lCornerStub + advisoryCounts.underfilledViaOverlap + advisoryCounts.guardRingOverlap + advisoryCounts.guardRingDevice;
+  const totalViolations = counts.width + counts.short + counts.spacing + counts.viaSpacing + counts.viaEnclosure + counts.openNet + counts.floatingDrop + counts.guardRingShort + counts.guardRingBlock + counts.offGrid + counts.minArea;
+  const totalAdvisories = advisoryCounts.viaEnclosureMargin + advisoryCounts.viaOrientation + advisoryCounts.transitionAlignment + advisoryCounts.lCornerStub + advisoryCounts.underfilledViaOverlap + advisoryCounts.guardRingOverlap + advisoryCounts.guardRingDevice + advisoryCounts.smallJog + advisoryCounts.minAreaAtDevice + advisoryCounts.gateContactMissing;
   return {
     ok: !emptyRouting && totalViolations === 0,
     emptyRouting,
@@ -701,6 +818,8 @@ function auditWorkspace(workDir, rulesPath, targetMaster) {
     devicePlates: devicePlateCount,
     flattenedVias: vias.length,
     flattenedGuardRings: rings.length,
+    gateContacts: contacts.length,
+    notChecked,
     counts,
     totalViolations,
     violations,
