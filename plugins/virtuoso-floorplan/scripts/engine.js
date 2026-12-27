@@ -230,7 +230,9 @@ function cmdExport(workDir, statePath, outJsPath, notesPath, edition) {
       console.error(`OVERLAP in ${m}: ${rep.overlaps}`, rep.overlapPairs.slice(0, 3));
     }
   }
-  if (totalOverlaps > 0) {
+  // A finished layout is shown as it is: estimated device boxes may overlap where the real shapes do not.
+  const viewOnly = edition === "finished-view";
+  if (totalOverlaps > 0 && !viewOnly) {
     throw new Error(`Refusing to export: ${totalOverlaps} physical overlaps detected`);
   }
   const notes = notesPath && notesPath !== "-" && fs.existsSync(notesPath)
@@ -256,7 +258,7 @@ function cmdExport(workDir, statePath, outJsPath, notesPath, edition) {
     top: FLOORPLAN_DATA.top,
     width: topRep.bbox.w,
     height: topRep.bbox.h,
-    overlaps: 0
+    overlaps: totalOverlaps
   }));
 }
 

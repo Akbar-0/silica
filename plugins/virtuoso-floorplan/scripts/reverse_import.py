@@ -572,7 +572,8 @@ def extract_instance_placements(work_dir: Path, cell_data: dict, target_master: 
         "moves": moves,
         "orientations": orientations,
         "slots": slots,
-        "matchedBlocks": len(moves),
+        "parkedBlocks": park_idx,
+        "matchedBlocks": len(moves) - park_idx,
         "totalBlocks": len(blocks),
         "usedInstances": len(used_uids),
         "totalInstances": len(insts),
@@ -590,6 +591,7 @@ def import_dump_to_workspace(
     moves_out: Path | None = None,
     apply_placement: bool = False,
     target_layer: str | None = None,
+    view_only: bool = False,
 ) -> dict:
     work_dir = Path(work_dir)
     design = fp_lib.load_design(work_dir)
@@ -663,7 +665,7 @@ def import_dump_to_workspace(
                 tmp_state.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
                 subprocess.run(
                     ["node", str(ENGINE_JS), str(work_dir), "export", str(tmp_state),
-                     str(work_dir / "dist" / "physical-plan.js"), "-", "reverse-import-v1"],
+                     str(work_dir / "dist" / "physical-plan.js"), "-", "finished-view" if view_only else "reverse-import-v1"],
                     check=True, capture_output=True, text=True, encoding="utf-8",
                 )
             finally:
@@ -680,6 +682,7 @@ def import_dump_to_workspace(
     }
     if placement is not None:
         out["matchedBlocks"] = placement["matchedBlocks"]
+        out["parkedBlocks"] = placement["parkedBlocks"]
         out["usedInstances"] = placement["usedInstances"]
         out["totalInstances"] = placement["totalInstances"]
         out["placementApplied"] = bool(apply_placement)

@@ -26,6 +26,7 @@ import oa_workflow
 import pcell_calibrate
 import pvs_signoff
 import render_layout
+import finished_view
 import reverse_import
 import schematic_export
 
@@ -428,6 +429,20 @@ def main():
     ri.add_argument("--apply-placement", action="store_true")
     ri.add_argument("--layer", help="optional target instance path for shared subcell reply moves (e.g. TOP/I4<11>)")
 
+    ve = sub.add_parser("view-export", help="write read-only SKILL to view a finished layout, for loading in your own CIW")
+    ve.add_argument("--lib", required=True)
+    ve.add_argument("--top", required=True)
+    ve.add_argument("--cells", nargs="*", default=[], help="subcells of the same library whose layout to include")
+    ve.add_argument("--dir", required=True, type=Path, help="output folder shared with Virtuoso")
+    ve.add_argument("--remote-dir", help="the same folder as Virtuoso sees it, if the path differs")
+    ve.add_argument("--profile", type=Path)
+
+    vi = sub.add_parser("view-import", help="build a view workspace from a finished view-export folder")
+    vi.add_argument("--dir", required=True, type=Path)
+    vi.add_argument("--work", required=True, type=Path)
+    vi.add_argument("--profile", type=Path)
+    vi.add_argument("--layer-map", type=Path)
+
     ar = sub.add_parser("audit-routing", help="run recursive cross-hierarchy routing & DRC pre-check")
     ar.add_argument("--work", required=True, type=Path)
     ar.add_argument("--rules", type=Path)
@@ -696,6 +711,18 @@ def main():
         return
 
     profile = profile_at(args.profile)
+    if args.mode == "view-export":
+        print(json.dumps(finished_view.write_export(args.lib, args.top, args.cells, args.dir, args.remote_dir, profile), indent=2))
+        return
+    if args.mode == "view-import":
+        if args.work.exists():
+            sys.exit(f"{args.work} already exists; choose a new workspace folder")
+        lmap = json.loads(args.layer_map.read_text(encoding="utf-8-sig")) if args.layer_map else None
+        res = finished_view.import_view(args.dir, args.work, profile, lmap, publish)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        if any("failed" in c for c in res["cells"].values()):
+            sys.exit(1)
+        return
     if args.mode == "import":
         return publish(args.work, args.hierarchy, args.graphics, args.lib, args.top, profile)
     if args.mode == "export-script":

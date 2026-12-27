@@ -1178,6 +1178,40 @@ class Workflow(unittest.TestCase):
         self.assertIn("useEntireOverlap = t", av_skill)
         self.assertIn("preventDRCWithNeighbors = t", av_skill)
 
+    def test_finished_layout_view(self):
+        import finished_view
+        demo = PLUGIN / "examples/demo" if "PLUGIN" in globals() else Path(finished_view.__file__).parents[1] / "examples/demo"
+        profile = json.loads((demo / "profile.json").read_text(encoding="utf-8"))
+        cli = Path(finished_view.__file__).with_name("floorplan.py")
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            out = tmp / "export"
+            res = finished_view.write_export("demo", "receiver", ["input_pair"], out, "/remote/view", profile)
+            self.assertEqual(res["load"], 'load("/remote/view/run_all.il")')
+            for il in out.glob("*.il"):
+                self.assertIsNone(finished_view._WRITES.search(il.read_text(encoding="utf-8")), il.name)
+            cmd = [sys.executable, "-B", str(cli), "view-import", "--dir", str(out), "--work", str(tmp / "w"),
+                   "--profile", str(demo / "profile.json")]
+            early = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(early.returncode, 0)
+            self.assertIn("Load run_all.il in the CIW first", early.stderr)
+            self.assertFalse((tmp / "w").exists())
+            (out / "hierarchy.tsv").write_bytes((demo / "hierarchy.tsv").read_bytes())
+            (out / "schematic.tsv").write_bytes((demo / "graphics.tsv").read_bytes())
+            (out / "layout_receiver.dump").write_text(
+                "CELL demo/receiver 0 0 40 12\nINST A input_pair R0 1 1 1 1 13 9\nINST B input_pair MY 30 1 18 1 30 9\n"
+                "INST EN enable_buf R0 33 2 33 2 36 3.5\nRECT M2 drawing 0 10 40 10.5 VDD\n", encoding="utf-8")
+            # QA and QB overlap on purpose; EDGE and RD have no layout instance
+            (out / "layout_input_pair.dump").write_text(
+                "CELL demo/input_pair 0 0 14 8\nINST QA n_unit R0 1 1 1 1 2.36 3.8\nINST QB n_unit R0 2 1 2 1 3.36 3.8\n"
+                "RECT M1 drawing 0 0 14 0.5 VSS\n", encoding="utf-8")
+            done = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            cells = json.loads(done.stdout[done.stdout.index('{\n  "work"'):])["cells"]
+            self.assertEqual((cells["receiver"]["blocksPlaced"], cells["receiver"]["blocksNotFoundInLayout"]), (3, 0))
+            self.assertEqual((cells["input_pair"]["blocksPlaced"], cells["input_pair"]["blocksNotFoundInLayout"]), (8, 3))
+            self.assertEqual(cells["input_pair"]["wires"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

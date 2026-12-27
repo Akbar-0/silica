@@ -105,6 +105,18 @@ python scripts/floorplan.py reverse-import --work workspaces/my_top --dump my_ip
 
 You can also click **Reverse Import** in the web page (with **Include guard rings & routing** checked). The currently bound AI agent then captures, imports and hot-reloads the canvas automatically.
 
+### View a finished layout without a live link
+
+`view-export` writes read-only SKILL for a schematic and layout hierarchy. Load it in your own CIW, then `view-import` builds a workspace with the schematic, placement and metal:
+
+```sh
+python scripts/floorplan.py view-export --lib mylib --top my_top --cells block_a block_b --dir /project/me/view --profile profile.json
+# In the CIW: run the load("...") line it prints
+python scripts/floorplan.py view-import --dir /project/me/view --work workspaces/my_top_view --profile profile.json --layer-map layer_map.json
+```
+
+The result is for viewing only. Devices whose layout names or sizes do not match the schematic are parked to the left of the block and counted as `blocksNotFoundInLayout`. Boxes may overlap where a size is estimated. Do not generate a layout from this workspace.
+
 ## 5. Multi-agent collaboration queue and the four action buttons
 
 In Claude Code, `/silica:start` does all of this for you. To start the local workbench and bind a chat by hand:
