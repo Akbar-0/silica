@@ -40,6 +40,8 @@ These pictures come from the bundled demo, a small made-up receiver with two cop
 ### 1. Reverse-Import Existing Subcells
 Already have a proven subcell? Click **Reverse Import** to read its transistors, guard rings, metal, vias and ports at 1:1 scale, without changing the original, and reuse it in your floorplan.
 
+**Finished layout, no live link (new in 0.5.0):** `view-export` writes a read-only script that you load in your own Virtuoso window, and `view-import` turns the result into a workspace with the schematic, placement and metal of a whole block hierarchy. It is for viewing only, and so far it has been tested on made-up data. See [View a finished layout without a live link](plugins/virtuoso-floorplan/GUIDE.md#view-a-finished-layout-without-a-live-link).
+
 ### 2. Auto Floorplan
 Describe the placement you want in plain language and click **Auto Floorplan**. Here `QA` and `QB` are interdigitated as `A B B A / B A A B` with dummies at the edge. Select a device on the canvas and it is highlighted in the schematic too:
 
